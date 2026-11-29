@@ -48,6 +48,26 @@ pub fn get_text(url: &str) -> Result<String> {
 
 /// Scarica `url` in `dest` (passando da un file `.part`), chiamando
 /// `progress(scaricati, totali)` mentre procede.
+/// Mette il file scaricato al suo posto. Se la destinazione ha già l'estensione
+/// `.part` (come fa la lista di blocco) il file è già a posto: cancellarlo e
+/// rinominarlo su sé stesso lo farebbe sparire.
+fn finish_download(part: &Path, dest: &Path) -> Result<()> {
+    if part == dest {
+        return Ok(());
+    }
+    let _ = fs::remove_file(dest);
+    fs::rename(part, dest).with_context(|| {
+        tr!(
+            format!(
+                "non riesco a rinominare {} in {}",
+                part.display(),
+                dest.display()
+            ),
+            format!("cannot rename {} to {}", part.display(), dest.display())
+        )
+    })
+}
+
 pub fn download(url: &str, dest: &Path, progress: &mut dyn FnMut(u64, Option<u64>)) -> Result<()> {
     if let Some(parent) = dest.parent() {
         fs::create_dir_all(parent).with_context(|| {
@@ -91,16 +111,31 @@ pub fn download(url: &str, dest: &Path, progress: &mut dyn FnMut(u64, Option<u64
     file.flush()?;
     drop(file);
     progress(done, total);
-    let _ = fs::remove_file(dest);
-    fs::rename(&part, dest).with_context(|| {
-        tr!(
-            format!(
-                "non riesco a rinominare {} in {}",
-                part.display(),
-                dest.display()
-            ),
-            format!("cannot rename {} to {}", part.display(), dest.display())
-        )
-    })?;
+    finish_download(&part, dest)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod finish_tests {
+    use super::*;
+
+    #[test]
+    fn destination_already_named_part_is_kept() {
+        let d = std::env::temp_dir().join(format!("dropall-fin-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        let f = d.join("blocklist.part");
+        fs::write(&f, b"dati").unwrap();
+        let part = f.with_extension("part");
+        finish_download(&part, &f).unwrap();
+        assert_eq!(fs::read(&f).unwrap(), b"dati");
+        // caso normale: sostituisce un file già presente
+        let dest = d.join("a.bin");
+        fs::write(&dest, b"vecchio").unwrap();
+        let part = dest.with_extension("part");
+        fs::write(&part, b"nuovo").unwrap();
+        finish_download(&part, &dest).unwrap();
+        assert_eq!(fs::read(&dest).unwrap(), b"nuovo");
+        let _ = fs::remove_dir_all(&d);
+    }
 }

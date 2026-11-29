@@ -9,6 +9,7 @@ Videos, music, files and torrents: paste a link, press a button, and Dropall doe
 </p>
 
 ### What's new
+- **Block list update fixed.** The block list could fail to refresh with “cannot rename … blocklist.part” (a bug introduced in 0.10.3); it now downloads and updates normally at every launch.
 - **Cleaner uninstall on Windows.** The uninstaller now also removes the leftover copy from an update, and at the end asks whether you want to delete Dropall's settings and data too (your downloaded files are never touched).
 - **More reliable updates.** Dropall now clears leftovers of earlier failed updates before downloading a new one, and when an update cannot be installed it says which step failed and on which file, instead of only “Access denied”.
 - **Safer updates on Windows and macOS.** Dropall no longer drops temporary executables into the Temp folder when it updates itself, which some antivirus programs (such as Bitdefender) flagged by mistake. The old version is now simply renamed next to the program and removed at the next launch.
