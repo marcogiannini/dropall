@@ -9,6 +9,7 @@ Videos, music, files and torrents: paste a link, press a button, and Dropall doe
 </p>
 
 ### What's new
+- **Clearer update errors.** If an update cannot be installed, Dropall now says which step failed and on which file, instead of only “Access denied”.
 - **Safer updates on Windows and macOS.** Dropall no longer drops temporary executables into the Temp folder when it updates itself, which some antivirus programs (such as Bitdefender) flagged by mistake. The old version is now simply renamed next to the program and removed at the next launch.
 - **Block lists for torrents.** Dropall can refuse connections from addresses on a PeerGuardian-style block list. A public, daily-updated list is refreshed at every launch (the last saved copy is used offline); you can pick your own list or turn it off in the torrent options.
 - **Same volume for all your music.** Audio downloaded as MP3 or M4A can be levelled with [mp3rgain](https://github.com/M-Igashi/mp3rgain) without re-encoding, so there is no quality loss. mp3rgain is downloaded and updated by itself at every launch, and the option sits next to the audio format.

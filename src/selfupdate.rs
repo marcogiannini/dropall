@@ -276,11 +276,22 @@ fn old_path(exe: &std::path::Path) -> PathBuf {
 fn swap_executable(exe: &std::path::Path, new: &std::path::Path) -> Result<()> {
     let old = old_path(exe);
     let _ = fs::remove_file(&old);
-    fs::rename(exe, &old)?;
+    fs::rename(exe, &old).map_err(|e| {
+        anyhow!(
+            "{}: {} → {} ({e})",
+            tr!("non riesco a mettere da parte la versione attuale", "cannot move the current version aside"),
+            exe.display(),
+            old.display()
+        )
+    })?;
     if let Err(e) = fs::copy(new, exe) {
         let _ = fs::remove_file(exe);
         let _ = fs::rename(&old, exe);
-        return Err(e.into());
+        return Err(anyhow!(
+            "{}: {} ({e})",
+            tr!("non riesco a scrivere la nuova versione", "cannot write the new version"),
+            exe.display()
+        ));
     }
     let _ = make_executable(exe);
     Ok(())
