@@ -34,6 +34,7 @@ mod egui_icon {
 }
 
 fn main() -> eframe::Result {
+    selfupdate::cleanup_old();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let after_update = args.iter().any(|a| a == selfupdate::AFTER_UPDATE_ARG);
     let items = ipc::items_from_args(&args);

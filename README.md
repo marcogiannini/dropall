@@ -48,7 +48,7 @@ It runs on **Windows, Linux and macOS**, it is small and lightweight (the Linux 
 - **Windows installer** (`Dropall-Setup-windows-x86_64.exe`): installs for your user only, with no administrator rights, adds a Start menu entry and an uninstaller. The portable `.exe` is still there.
 - **Download manager** for any `http(s)` file: up to 16 connections per file, queues, a scheduler, and a speed limit that you can share across everything.
 - **Playlists** are saved in a folder named after the playlist.
-- **Automatic updates** at startup, with a line telling you how the check went.
+- **Automatic updates** at startup, with a line telling you how the check went. On Windows and macOS the old version is just renamed next to the program (`.old`) and deleted on the next launch: no temporary executables in `Temp`, which some antivirus programs flagged by mistake.
 - **Screen reader support** on Windows, macOS and Linux, a title bar that follows your system theme, and clearer selected text.
 
 ## What it does

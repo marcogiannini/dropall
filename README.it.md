@@ -48,7 +48,7 @@ Funziona su **Windows, Linux e macOS**, è piccolo e leggero (l'AppImage per Lin
 - **Installer per Windows** (`Dropall-Setup-windows-x86_64.exe`): si installa solo per il tuo utente, senza diritti di amministratore, con voce nel menu Start e disinstallatore. L'`.exe` portatile resta disponibile.
 - **Download manager** per qualsiasi file `http(s)`: fino a 16 connessioni per file, code, pianificatore e un limite di velocità condivisibile.
 - **Le playlist** finiscono in una cartella col nome della playlist.
-- **Aggiornamenti automatici** all'avvio, con una riga che dice com'è andato il controllo.
+- **Aggiornamenti automatici** all'avvio, con una riga che dice com'è andato il controllo. Su Windows e macOS la vecchia versione viene solo rinominata accanto al programma (`.old`) e cancellata al riavvio: niente file eseguibili temporanei in `Temp`, che alcuni antivirus segnalavano per errore.
 - **Supporto per screen reader** su Windows, macOS e Linux, barra del titolo che segue il tema del sistema e testo selezionato più leggibile.
 
 ## Cosa fa

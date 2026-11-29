@@ -253,10 +253,44 @@ pub fn apply(rel: &Release, status: &mut dyn FnMut(String)) -> Result<()> {
     }
     #[cfg(not(target_os = "linux"))]
     {
-        self_replace::self_replace(&tmp)?;
+        let exe = std::env::current_exe()?;
+        swap_executable(&exe, &tmp)?;
         let _ = fs::remove_file(&tmp);
     }
     Ok(())
+}
+
+/// Percorso dove viene messa da parte la vecchia versione durante l'aggiornamento.
+fn old_path(exe: &std::path::Path) -> PathBuf {
+    let mut n = exe.file_name().unwrap_or_default().to_os_string();
+    n.push(".old");
+    exe.with_file_name(n)
+}
+
+/// Sostituisce l'eseguibile in uso senza file temporanei né processi d'appoggio:
+/// Windows e macOS permettono di rinominare un programma in esecuzione, quindi
+/// la vecchia versione diventa `<nome>.old` (accanto all'originale) e quella
+/// nuova prende il suo posto. Se qualcosa va storto si torna indietro.
+/// Il file `.old` viene cancellato al prossimo avvio da `cleanup_old`.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+fn swap_executable(exe: &std::path::Path, new: &std::path::Path) -> Result<()> {
+    let old = old_path(exe);
+    let _ = fs::remove_file(&old);
+    fs::rename(exe, &old)?;
+    if let Err(e) = fs::copy(new, exe) {
+        let _ = fs::remove_file(exe);
+        let _ = fs::rename(&old, exe);
+        return Err(e.into());
+    }
+    let _ = make_executable(exe);
+    Ok(())
+}
+
+/// Da chiamare all'avvio: toglie la copia `.old` lasciata da un aggiornamento.
+pub fn cleanup_old() {
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = fs::remove_file(old_path(&exe));
+    }
 }
 
 /// Riavvia l'app (dopo un aggiornamento).
@@ -388,6 +422,25 @@ mod tests {
     }
 
     /// DROPALL_TEST_ASSET_URL=http://127.0.0.1:8767/dropall-linux-x86_64.AppImage cargo test apply_ -- --ignored
+    #[test]
+    fn swap_keeps_old_copy_and_installs_new() {
+        let d = std::env::temp_dir().join(format!("dropall-swap-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        let exe = d.join("dropall.exe");
+        let new = d.join("nuovo");
+        fs::write(&exe, b"vecchio").unwrap();
+        fs::write(&new, b"nuovo").unwrap();
+        swap_executable(&exe, &new).unwrap();
+        assert_eq!(fs::read(&exe).unwrap(), b"nuovo");
+        assert_eq!(fs::read(old_path(&exe)).unwrap(), b"vecchio");
+        // se la copia fallisce l'originale torna al suo posto
+        let r = swap_executable(&exe, &d.join("manca"));
+        assert!(r.is_err());
+        assert_eq!(fs::read(&exe).unwrap(), b"nuovo");
+        let _ = fs::remove_dir_all(&d);
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     #[ignore]

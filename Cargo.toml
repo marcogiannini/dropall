@@ -1,6 +1,6 @@
 [package]
 name = "dropall"
-version = "0.10.0"
+version = "0.10.1"
 edition = "2021"
 rust-version = "1.85"
 description = "Universal downloader: video and music from YouTube and Spotify, plus a download manager for any file"
@@ -31,7 +31,6 @@ serde_json = "1"
 anyhow = "1"
 directories = "6"
 semver = "1"
-self-replace = "1"
 # estrazione di ffmpeg e Deno (zip) e di ffmpeg su Linux (tar.xz)
 zip = { version = "9", default-features = false, features = ["deflate"] }
 sys-locale = "0.3.2"
