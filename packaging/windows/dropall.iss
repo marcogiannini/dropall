@@ -72,3 +72,28 @@ Filename: "{app}\Dropall.exe"; Description: "{cm:LaunchProgram,Dropall}"; Flags:
 ; Si tolgono solo quelli: la cartella sparisce da sola se resta vuota (l'utente potrebbe
 ; averla scelta lui e contenere altri file).
 Type: files; Name: "{app}\.*.exe"
+; la vecchia versione messa da parte durante un aggiornamento (si cancella da sola
+; all'avvio, ma se si disinstalla subito dopo resterebbe)
+Type: files; Name: "{app}\Dropall.exe.old"
+
+[Code]
+// Alla fine della disinstallazione chiede se togliere anche impostazioni e dati
+// dell'app (storico, yt-dlp, ffmpeg, mp3rgain, lista di blocco). Non tocca mai la
+// cartella dei download. Con la disinstallazione silenziosa i dati si conservano.
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Msg: String;
+begin
+  if (CurUninstallStep = usPostUninstall) and not UninstallSilent() then
+  begin
+    if ActiveLanguage = 'italian' then
+      Msg := 'Vuoi eliminare anche le impostazioni e i dati di Dropall (storico, strumenti scaricati, liste)?' + #13#10 + 'I file che hai scaricato non verranno toccati.'
+    else
+      Msg := 'Do you also want to delete Dropall''s settings and data (history, downloaded tools, lists)?' + #13#10 + 'The files you downloaded will not be touched.';
+    if MsgBox(Msg, mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+    begin
+      DelTree(ExpandConstant('{userappdata}\Dropall'), True, True, True);
+      DelTree(ExpandConstant('{localappdata}\Dropall'), True, True, True);
+    end;
+  end;
+end;

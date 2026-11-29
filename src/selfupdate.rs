@@ -224,7 +224,14 @@ pub fn apply(rel: &Release, status: &mut dyn FnMut(String)) -> Result<()> {
     })?;
     let name =
         asset_name().ok_or_else(|| anyhow!(tr!("sistema non supportato", "unsupported system")))?;
-    let tmp = tools::data_dir().join("update").join(name);
+    let dir = tools::data_dir().join("update");
+    // residui di tentativi precedenti (possono essere bloccati o di sola lettura)
+    if let Ok(rd) = fs::read_dir(&dir) {
+        for e in rd.flatten() {
+            let _ = fs::remove_file(e.path());
+        }
+    }
+    let tmp = dir.join(format!("{}-{name}", std::process::id()));
     net::download(url, &tmp, &mut |d, t| {
         let p = t.filter(|t| *t > 0).map(|t| d * 100 / t).unwrap_or(0);
         status(tr!(
@@ -279,7 +286,10 @@ fn swap_executable(exe: &std::path::Path, new: &std::path::Path) -> Result<()> {
     fs::rename(exe, &old).map_err(|e| {
         anyhow!(
             "{}: {} → {} ({e})",
-            tr!("non riesco a mettere da parte la versione attuale", "cannot move the current version aside"),
+            tr!(
+                "non riesco a mettere da parte la versione attuale",
+                "cannot move the current version aside"
+            ),
             exe.display(),
             old.display()
         )
@@ -289,7 +299,10 @@ fn swap_executable(exe: &std::path::Path, new: &std::path::Path) -> Result<()> {
         let _ = fs::rename(&old, exe);
         return Err(anyhow!(
             "{}: {} ({e})",
-            tr!("non riesco a scrivere la nuova versione", "cannot write the new version"),
+            tr!(
+                "non riesco a scrivere la nuova versione",
+                "cannot write the new version"
+            ),
             exe.display()
         ));
     }

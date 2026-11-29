@@ -480,10 +480,13 @@ fn normalize(bin: &std::path::Path, files: &[String], emit: &Emit) -> bool {
                 emit(Event::Log(format!("mp3rgain: {l}")));
             }
             if !out.status.success() {
-                emit(Event::Log(tr!(
+                emit(Event::Log(
+                    tr!(
                     "mp3rgain non è riuscito a normalizzare il volume: i file restano come sono.",
                     "mp3rgain could not level the volume: the files are left as they are."
-                ).into()));
+                )
+                    .into(),
+                ));
             }
             out.status.success()
         }

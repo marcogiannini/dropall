@@ -488,11 +488,19 @@ impl App {
             State::Failed => Class::Failed,
             _ => Class::Active,
         };
-        let mut all: Vec<Class> = self.jobs.iter().map(|j| super::job_class(j.state)).collect();
+        let mut all: Vec<Class> = self
+            .jobs
+            .iter()
+            .map(|j| super::job_class(j.state))
+            .collect();
         all.extend(snap.items.iter().map(|i| dm_class(i.state)));
         all.extend(tors.iter().map(|t| tor_class(t.state)));
         let count = |c: Class| all.iter().filter(|x| **x == c).count();
-        let (active, done, failed) = (count(Class::Active), count(Class::Done), count(Class::Failed));
+        let (active, done, failed) = (
+            count(Class::Active),
+            count(Class::Done),
+            count(Class::Failed),
+        );
 
         if all.is_empty() {
             empty_state(
@@ -508,8 +516,16 @@ impl App {
 
         // 1. avanzamento: subito sotto il pulsante Scarica
         ui.horizontal(|ui| {
-            ui.label(RichText::new(tr!("In corso", "In progress")).size(17.0).strong());
-            ui.label(RichText::new(format!("({active})")).size(15.0).color(super::ACCENT_TEXT));
+            ui.label(
+                RichText::new(tr!("In corso", "In progress"))
+                    .size(17.0)
+                    .strong(),
+            );
+            ui.label(
+                RichText::new(format!("({active})"))
+                    .size(15.0)
+                    .color(super::ACCENT_TEXT),
+            );
         });
         ui.add_space(4.0);
         let shown = self.rows(ui, &snap, &tors, |c| c == Class::Active, false);

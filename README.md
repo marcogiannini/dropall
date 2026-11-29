@@ -131,7 +131,7 @@ Spotify encrypts its audio (DRM) and yt-dlp cannot download it. Dropall only rea
 
 | System | File from the *Releases* page | Notes |
 |---|---|---|
-| Windows (installer) | `Dropall-Setup-windows-x86_64.exe` | **recommended**: installs for your user only (no administrator rights), adds a Start menu entry and an uninstaller, optional desktop icon; the app updates itself afterwards. SmartScreen may warn because it is not signed |
+| Windows (installer) | `Dropall-Setup-windows-x86_64.exe` | **recommended**: installs for your user only (no administrator rights), adds a Start menu entry and an uninstaller, optional desktop icon; the app updates itself afterwards; the uninstaller asks whether to delete settings and data too (downloaded files are never touched). SmartScreen may warn because it is not signed |
 | Windows (portable) | `dropall-windows-x86_64.exe` | no installation: double-click and go |
 | Linux | `dropall-linux-x86_64.AppImage` | `chmod +x` and double-click (auto-update only works from the AppImage) |
 | macOS | `Dropall-macos-aarch64.app.zip` (Apple Silicon) or `…-x86_64.app.zip` (Intel) | unzip, drag into *Applications*; the first time right-click → Open (the app is not notarized). If macOS calls it "damaged": `xattr -cr /Applications/Dropall.app` |
@@ -153,32 +153,6 @@ The Windows, Linux and macOS versions are built **on GitHub**, automatically
    set `repository` in `Cargo.toml` to your GitHub address.)
 3. On GitHub: *Settings → Actions → General → Workflow permissions* and choose
    **Read and write permissions** (needed to create tags and releases).
-
-### Every time you want to publish a version
-
-**First**, edit `.github/release-notes.md`: its text becomes the top of the release notes (GitHub adds the
-   automatic list of changes below it) and is also shown in the app's "What's new" panel.
-   Keep the first line (the credit to Claude): it is shown on GitHub and hidden in the app.
-
-1. On GitHub open the **Actions** tab → **Release** on the left → **Run workflow**.
-2. In the *New version* field type the number, for example `0.2.0`, and confirm.
-3. Wait 10-20 minutes. The workflow, by itself:
-   - updates the version in `Cargo.toml`/`Cargo.lock` and creates the tag `v0.2.0`;
-   - builds Windows, Linux and macOS (Intel and Apple Silicon);
-   - publishes the release on the **Releases** page with all the files.
-4. Apps that are already installed find the new release on their next launch and update.
-
-Numbers follow the `major.minor.patch` format: `0.1.0` → `0.1.1` for a fix,
-`0.2.0` for a new feature, `1.0.0` for the first stable version.
-A version that has already been used cannot be published again: pick a higher one.
-
-**Alternatives**
-
-- *From a terminal*: raise `version` in `Cargo.toml`, commit, then
-  `git tag v0.2.0 && git push --tags`. The same workflow starts
-  (the tag must match the version in `Cargo.toml`, otherwise it stops).
-- *Test only*: *Run workflow* leaving the version field **empty**. It builds everything
-  and leaves the files in *Artifacts* at the bottom of the page, publishing nothing.
 
 ### Files produced (do not rename them: automatic updates look for these names)
 

@@ -55,7 +55,11 @@ fn parse_range(s: &str) -> Option<RangeAny> {
             if bits > 32 {
                 return None;
             }
-            let mask = if bits == 0 { 0 } else { u32::MAX << (32 - bits) };
+            let mask = if bits == 0 {
+                0
+            } else {
+                u32::MAX << (32 - bits)
+            };
             let from = u32::from(a) & mask;
             return Some(RangeAny::V4(from, from | !mask));
         }
@@ -189,7 +193,10 @@ pub fn refresh(url: &str, status: &mut dyn FnMut(String)) -> Result<Ranges> {
                 format!("Downloading the block list… {}", tools::pct(d, t))
             ))
         })
-        .context(tr!("download della lista di blocco", "downloading the block list"))?;
+        .context(tr!(
+            "download della lista di blocco",
+            "downloading the block list"
+        ))?;
         // si tiene la nuova copia solo se è leggibile
         let ranges = load_file(&tmp);
         match ranges {
@@ -251,7 +258,10 @@ mod tests {
              10.0.0.0/8\n\
              Esempio v6:2001:db8::1-2001:db8::ff\n",
         );
-        assert_eq!(r.v4, vec![(0xC0A8_0105, 0xC0A8_0105), (0x0A00_0000, 0x0AFF_FFFF)]);
+        assert_eq!(
+            r.v4,
+            vec![(0xC0A8_0105, 0xC0A8_0105), (0x0A00_0000, 0x0AFF_FFFF)]
+        );
         assert_eq!(r.v6.len(), 1);
         assert_eq!(r.v6[0].0[15], 1);
         assert_eq!(r.v6[0].1[15], 0xff);
@@ -272,8 +282,10 @@ mod tests {
         fs::write(&plain, "a:1.1.1.1-1.1.1.9\n").unwrap();
         assert_eq!(load_file(&plain).unwrap().len(), 1);
         let gz = dir.join("l.gz");
-        let mut e = flate2::write::GzEncoder::new(File::create(&gz).unwrap(), flate2::Compression::fast());
-        e.write_all(b"a:1.1.1.1-1.1.1.9\nb:2.2.2.2-2.2.2.2\n").unwrap();
+        let mut e =
+            flate2::write::GzEncoder::new(File::create(&gz).unwrap(), flate2::Compression::fast());
+        e.write_all(b"a:1.1.1.1-1.1.1.9\nb:2.2.2.2-2.2.2.2\n")
+            .unwrap();
         e.finish().unwrap();
         assert_eq!(load_file(&gz).unwrap().len(), 2);
         let empty = dir.join("e.txt");

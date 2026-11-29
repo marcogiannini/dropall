@@ -54,8 +54,14 @@ impl Watcher {
 pub fn message(names: &[String], failed: bool) -> Option<(String, String)> {
     match (names.len(), failed) {
         (0, _) => None,
-        (1, false) => Some((tr!("Download completato", "Download complete").into(), names[0].clone())),
-        (1, true) => Some((tr!("Download non riuscito", "Download failed").into(), names[0].clone())),
+        (1, false) => Some((
+            tr!("Download completato", "Download complete").into(),
+            names[0].clone(),
+        )),
+        (1, true) => Some((
+            tr!("Download non riuscito", "Download failed").into(),
+            names[0].clone(),
+        )),
         (n, false) => Some((
             format!("{n} {}", tr!("download completati", "downloads complete")),
             names.join(", "),
@@ -90,20 +96,34 @@ mod tests {
     fn only_downloads_seen_running_trigger_a_notice() {
         let mut w = Watcher::default();
         // all'avvio c'è già un download concluso e uno in corso
-        assert_eq!(w.update(vec![item("a", Phase::Done), item("b", Phase::Active)]), Finished::default());
+        assert_eq!(
+            w.update(vec![item("a", Phase::Done), item("b", Phase::Active)]),
+            Finished::default()
+        );
         // b finisce: un avviso; a resta zitto
         let f = w.update(vec![item("a", Phase::Done), item("b", Phase::Done)]);
         assert_eq!(f.done, vec!["file-b".to_string()]);
         assert!(f.failed.is_empty());
         // nessun avviso ripetuto
-        assert_eq!(w.update(vec![item("a", Phase::Done), item("b", Phase::Done)]), Finished::default());
+        assert_eq!(
+            w.update(vec![item("a", Phase::Done), item("b", Phase::Done)]),
+            Finished::default()
+        );
     }
 
     #[test]
     fn failures_are_reported_but_cancel_and_recheck_are_quiet() {
         let mut w = Watcher::default();
-        w.update(vec![item("a", Phase::Active), item("b", Phase::Active), item("c", Phase::Quiet)]);
-        let f = w.update(vec![item("a", Phase::Failed), item("b", Phase::Quiet), item("c", Phase::Done)]);
+        w.update(vec![
+            item("a", Phase::Active),
+            item("b", Phase::Active),
+            item("c", Phase::Quiet),
+        ]);
+        let f = w.update(vec![
+            item("a", Phase::Failed),
+            item("b", Phase::Quiet),
+            item("c", Phase::Done),
+        ]);
         assert_eq!(f.failed, vec!["file-a".to_string()]);
         assert!(f.done.is_empty());
     }

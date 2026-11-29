@@ -50,7 +50,12 @@ pub fn get_text(url: &str) -> Result<String> {
 /// `progress(scaricati, totali)` mentre procede.
 pub fn download(url: &str, dest: &Path, progress: &mut dyn FnMut(u64, Option<u64>)) -> Result<()> {
     if let Some(parent) = dest.parent() {
-        fs::create_dir_all(parent)?;
+        fs::create_dir_all(parent).with_context(|| {
+            tr!(
+                format!("non riesco a creare la cartella {}", parent.display()),
+                format!("cannot create the folder {}", parent.display())
+            )
+        })?;
     }
     let resp = agent().get(url).call().with_context(|| {
         tr!(
@@ -62,7 +67,12 @@ pub fn download(url: &str, dest: &Path, progress: &mut dyn FnMut(u64, Option<u64
     let mut reader = resp.into_body().into_reader();
 
     let part = dest.with_extension("part");
-    let mut file = File::create(&part)?;
+    let mut file = File::create(&part).with_context(|| {
+        tr!(
+            format!("non riesco a scrivere il file {}", part.display()),
+            format!("cannot write the file {}", part.display())
+        )
+    })?;
     let mut buf = vec![0u8; 64 * 1024];
     let mut done = 0u64;
     let mut last_report = 0u64;
@@ -81,6 +91,16 @@ pub fn download(url: &str, dest: &Path, progress: &mut dyn FnMut(u64, Option<u64
     file.flush()?;
     drop(file);
     progress(done, total);
-    fs::rename(&part, dest)?;
+    let _ = fs::remove_file(dest);
+    fs::rename(&part, dest).with_context(|| {
+        tr!(
+            format!(
+                "non riesco a rinominare {} in {}",
+                part.display(),
+                dest.display()
+            ),
+            format!("cannot rename {} to {}", part.display(), dest.display())
+        )
+    })?;
     Ok(())
 }

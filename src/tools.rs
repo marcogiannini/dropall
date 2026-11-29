@@ -321,15 +321,12 @@ fn parse_mp3rgain_version(text: &str) -> Option<String> {
 
 fn latest_mp3rgain_tag() -> Result<String> {
     let v = net::get_json("https://api.github.com/repos/M-Igashi/mp3rgain/releases/latest")?;
-    v["tag_name"]
-        .as_str()
-        .map(str::to_string)
-        .ok_or_else(|| {
-            anyhow!(tr!(
-                "risposta GitHub senza tag_name",
-                "GitHub reply without tag_name"
-            ))
-        })
+    v["tag_name"].as_str().map(str::to_string).ok_or_else(|| {
+        anyhow!(tr!(
+            "risposta GitHub senza tag_name",
+            "GitHub reply without tag_name"
+        ))
+    })
 }
 
 /// Primo campo di un file `.sha256` ("hash  nome").
@@ -385,8 +382,8 @@ fn extract_tar_gz_binary(path: &Path, name: &str, dest: &Path) -> Result<()> {
 }
 
 fn install_mp3rgain(tag: &str, status: &mut dyn FnMut(String)) -> Result<()> {
-    let asset = mp3rgain_asset_for(std::env::consts::OS, std::env::consts::ARCH, tag)
-        .ok_or_else(|| {
+    let asset =
+        mp3rgain_asset_for(std::env::consts::OS, std::env::consts::ARCH, tag).ok_or_else(|| {
             anyhow!(tr!(
                 "piattaforma non supportata per mp3rgain",
                 "platform not supported for mp3rgain"
@@ -439,7 +436,13 @@ pub fn ensure_mp3rgain(status: &mut dyn FnMut(String)) -> Result<String> {
                 .context(tr!("installazione di mp3rgain", "installing mp3rgain"))?;
         }
         Some(local) => {
-            status(tr!("Controllo aggiornamenti di mp3rgain…", "Checking for mp3rgain updates…").into());
+            status(
+                tr!(
+                    "Controllo aggiornamenti di mp3rgain…",
+                    "Checking for mp3rgain updates…"
+                )
+                .into(),
+            );
             // se il controllo fallisce (offline, limite di richieste) si usa la versione locale
             if let Ok(tag) = latest_mp3rgain_tag() {
                 if tag.trim_start_matches('v') != local {
@@ -592,11 +595,26 @@ mod tests {
     #[test]
     fn mp3rgain_asset_names_follow_the_release_page() {
         let n = |os, arch| mp3rgain_asset_for(os, arch, "v3.17.2");
-        assert_eq!(n("linux", "x86_64").unwrap(), "mp3rgain-v3.17.2-linux-x86_64.tar.gz");
-        assert_eq!(n("linux", "aarch64").unwrap(), "mp3rgain-v3.17.2-linux-arm64.tar.gz");
-        assert_eq!(n("macos", "aarch64").unwrap(), "mp3rgain-v3.17.2-macos-universal.tar.gz");
-        assert_eq!(n("macos", "x86_64").unwrap(), "mp3rgain-v3.17.2-macos-universal.tar.gz");
-        assert_eq!(n("windows", "x86_64").unwrap(), "mp3rgain-v3.17.2-windows-x86_64.zip");
+        assert_eq!(
+            n("linux", "x86_64").unwrap(),
+            "mp3rgain-v3.17.2-linux-x86_64.tar.gz"
+        );
+        assert_eq!(
+            n("linux", "aarch64").unwrap(),
+            "mp3rgain-v3.17.2-linux-arm64.tar.gz"
+        );
+        assert_eq!(
+            n("macos", "aarch64").unwrap(),
+            "mp3rgain-v3.17.2-macos-universal.tar.gz"
+        );
+        assert_eq!(
+            n("macos", "x86_64").unwrap(),
+            "mp3rgain-v3.17.2-macos-universal.tar.gz"
+        );
+        assert_eq!(
+            n("windows", "x86_64").unwrap(),
+            "mp3rgain-v3.17.2-windows-x86_64.zip"
+        );
         assert!(n("freebsd", "x86_64").is_none());
     }
 
@@ -619,7 +637,10 @@ mod tests {
         let d = tmpdir("m3r");
         let archive = d.join("a.tar.gz");
         {
-            let enc = flate2::write::GzEncoder::new(File::create(&archive).unwrap(), flate2::Compression::fast());
+            let enc = flate2::write::GzEncoder::new(
+                File::create(&archive).unwrap(),
+                flate2::Compression::fast(),
+            );
             let mut tb = tar::Builder::new(enc);
             let data = b"BIN";
             let mut h = tar::Header::new_gnu();

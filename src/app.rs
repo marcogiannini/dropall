@@ -377,14 +377,16 @@ impl App {
     pub(super) fn start_blocklist(&mut self, ctx: &egui::Context) {
         if !self.cfg.blocklist_enabled {
             self.hub.set_blocklist(None);
-            self.blocklist_status = tr!("Lista di blocco disattivata.", "Block list is off.").into();
+            self.blocklist_status =
+                tr!("Lista di blocco disattivata.", "Block list is off.").into();
             return;
         }
         if self.blocklist_busy {
             return;
         }
         self.blocklist_busy = true;
-        self.blocklist_status = tr!("Lista di blocco: preparazione…", "Block list: preparing…").into();
+        self.blocklist_status =
+            tr!("Lista di blocco: preparazione…", "Block list: preparing…").into();
         let send = self.sender(ctx);
         let hub = self.hub.clone();
         let url = self.cfg.blocklist_url.clone();
@@ -402,7 +404,12 @@ impl App {
                     busy: true,
                 });
             }
-            let mut st = |s: String| send(Msg::Blocklist { text: s, busy: true });
+            let mut st = |s: String| {
+                send(Msg::Blocklist {
+                    text: s,
+                    busy: true,
+                })
+            };
             let text = match crate::blocklist::refresh(&url, &mut st) {
                 Ok(r) => {
                     let n = r.len();
@@ -1237,7 +1244,10 @@ impl App {
                 yt,
                 ok(self.tools.ffmpeg.is_some()),
                 ok(self.tools.deno.is_some()),
-                self.tools.mp3rgain_version.as_deref().unwrap_or(tr!("manca", "missing")),
+                self.tools
+                    .mp3rgain_version
+                    .as_deref()
+                    .unwrap_or(tr!("manca", "missing")),
                 crate::torrent::version(),
             ))
             .small()

@@ -131,7 +131,7 @@ Spotify cifra l'audio (DRM) e yt-dlp non lo scarica. Dropall legge soltanto i
 
 | Sistema | File dalla pagina *Releases* | Note |
 |---|---|---|
-| Windows (installer) | `Dropall-Setup-windows-x86_64.exe` | **consigliato**: installa solo per il tuo utente (nessun permesso di amministratore), aggiunge la voce nel menu Start e un disinstallatore, icona sul desktop facoltativa; poi l'app si aggiorna da sola. SmartScreen può avvisare perché non è firmato |
+| Windows (installer) | `Dropall-Setup-windows-x86_64.exe` | **consigliato**: installa solo per il tuo utente (nessun permesso di amministratore), aggiunge la voce nel menu Start e un disinstallatore, icona sul desktop facoltativa; poi l'app si aggiorna da sola; alla disinstallazione chiede se eliminare anche impostazioni e dati (i file scaricati non si toccano mai). SmartScreen può avvisare perché non è firmato |
 | Windows (portatile) | `dropall-windows-x86_64.exe` | senza installazione: doppio clic e via |
 | Linux | `dropall-linux-x86_64.AppImage` | `chmod +x` e doppio clic (l'auto-aggiornamento funziona solo da AppImage) |
 | macOS | `Dropall-macos-aarch64.app.zip` (Apple Silicon) oppure `…-x86_64.app.zip` (Intel) | decomprimi, trascina in *Applicazioni*; la prima volta tasto destro → Apri (l'app non è notarizzata). Se macOS la dichiara «danneggiata»: `xattr -cr /Applications/Dropall.app` |
@@ -153,32 +153,6 @@ Le versioni per Windows, Linux e macOS si compilano **su GitHub**, in automatico
    locale, imposta `repository` in `Cargo.toml` con il tuo indirizzo GitHub.)
 3. Su GitHub: *Settings → Actions → General → Workflow permissions* e scegli
    **Read and write permissions** (serve per creare tag e release).
-
-### Ogni volta che vuoi pubblicare una versione
-
-**Prima** modifica `.github/release-notes.md`: il suo testo diventa la parte alta delle note di rilascio
-   (GitHub aggiunge sotto l'elenco automatico delle modifiche) e si vede anche nel pannello «Novità»
-   dell'app. Lascia la prima riga (il credito a Claude): su GitHub si vede, nell'app è nascosta.
-
-1. Su GitHub apri la scheda **Actions** → a sinistra **Release** → **Run workflow**.
-2. Nel campo *Nuova versione* scrivi il numero, per esempio `0.2.0`, e conferma.
-3. Aspetta 10-20 minuti. Il workflow, da solo:
-   - aggiorna la versione in `Cargo.toml`/`Cargo.lock` e crea il tag `v0.2.0`;
-   - compila Windows, Linux e macOS (Intel e Apple Silicon);
-   - pubblica la release nella pagina **Releases** con tutti i file.
-4. Le app già installate trovano la nuova release al prossimo avvio e si aggiornano.
-
-I numeri seguono il formato `maggiore.minore.patch`: `0.1.0` → `0.1.1` per una
-correzione, `0.2.0` per una novità, `1.0.0` per la prima versione stabile.
-Una versione già usata non si può ripubblicare: scegline una più alta.
-
-**Alternative**
-
-- *Da terminale*: alza `version` in `Cargo.toml`, fai commit, poi
-  `git tag v0.2.0 && git push --tags`. Parte lo stesso workflow
-  (il tag deve coincidere con la versione di `Cargo.toml`, altrimenti si ferma).
-- *Solo prova*: *Run workflow* lasciando **vuoto** il campo versione. Compila tutto
-  e lascia i file in *Artifacts* a fondo pagina, senza pubblicare nulla.
 
 ### File prodotti (nomi da non cambiare: li cerca l'aggiornamento automatico)
 
