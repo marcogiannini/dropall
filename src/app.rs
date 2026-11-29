@@ -16,6 +16,8 @@ use std::thread;
 mod dm_tab;
 mod home;
 mod legal;
+mod shell;
+mod table;
 mod torrent_tab;
 
 // Tema scuro con accento arancione.
@@ -32,10 +34,14 @@ const OK: Color32 = Color32::from_rgb(64, 185, 120);
 const ERR: Color32 = Color32::from_rgb(235, 87, 87);
 const WARN: Color32 = Color32::from_rgb(240, 205, 70);
 /// Sfondo delle schede (riquadri) sopra il fondo scuro.
-const CARD_BG: Color32 = Color32::from_rgb(28, 28, 32);
+const CARD_BG: Color32 = Color32::from_rgb(19, 37, 41);
+/// sfondo della barra laterale e delle tabelle
+const SIDE_BG: Color32 = Color32::from_rgb(15, 30, 33);
+/// linee sottili tra righe e riquadri
+const LINE: Color32 = Color32::from_rgb(33, 57, 61);
 /// Pulsante principale non attivo: grigio scuro con testo leggibile (oltre 4,5:1).
-const DISABLED_FILL: Color32 = Color32::from_rgb(44, 44, 49);
-const DISABLED_TEXT: Color32 = Color32::from_rgb(150, 150, 158);
+const DISABLED_FILL: Color32 = Color32::from_rgb(30, 52, 57);
+const DISABLED_TEXT: Color32 = Color32::from_rgb(150, 172, 172);
 
 const VIDEO_FORMATS: [(&str, &str); 3] = [("mp4", "MP4"), ("mkv", "MKV"), ("webm", "WebM")];
 const HEIGHTS: [(u32, &str); 7] = [
@@ -676,25 +682,43 @@ impl eframe::App for App {
         if self.hub.is_running() {
             ctx.request_repaint_after(std::time::Duration::from_millis(500));
         }
-        egui::CentralPanel::default().show(ui, |ui| {
-            egui::ScrollArea::vertical()
-                .auto_shrink([false; 2])
-                .show(ui, |ui| {
-                    ui.set_max_width(ui.available_width());
-                    self.header(ui);
-                    ui.add_space(8.0);
-                    self.update_banner(ui, ctx);
-                    self.tools_banner(ui, ctx);
-                    if self.home.settings {
-                        self.settings_panel(ui, ctx);
+        egui::Panel::left("nav")
+            .exact_size(208.0)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(
+                egui::Frame::new()
+                    .fill(SIDE_BG)
+                    .stroke(egui::Stroke::new(1.0, LINE))
+                    .inner_margin(egui::Margin::symmetric(12, 18)),
+            )
+            .show(ui, |ui| self.sidebar(ui));
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::new()
+                    .fill(ui.visuals().panel_fill)
+                    .inner_margin(egui::Margin::symmetric(26, 20)),
+            )
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false; 2])
+                    .show(ui, |ui| {
+                        ui.set_max_width(ui.available_width());
+                        self.update_banner(ui, ctx);
+                        self.tools_banner(ui, ctx);
+                        match self.home.page {
+                            home::Page::Download => {
+                                self.home(ui, ctx);
+                                self.log_view(ui);
+                            }
+                            home::Page::Queues => self.page_queues(ui),
+                            home::Page::Torrent => self.page_torrent(ui),
+                            home::Page::Settings => self.page_settings(ui),
+                        }
                         ui.add_space(10.0);
-                    }
-                    self.home(ui, ctx);
-                    self.log_view(ui);
-                    ui.add_space(6.0);
-                    self.footer(ui);
-                });
-        });
+                        self.legal_line(ui);
+                    });
+            });
     }
 }
 
@@ -725,50 +749,6 @@ fn empty_state(ui: &mut egui::Ui, title: &str, body: &str) {
 }
 
 impl App {
-    fn header(&mut self, ui: &mut egui::Ui) {
-        let snap = self.dm.snapshot();
-        let speed: f64 = snap.items.iter().map(|i| i.speed).sum::<f64>()
-            + self
-                .hub
-                .snapshot()
-                .iter()
-                .map(|t| t.down_rate as f64)
-                .sum::<f64>();
-        ui.horizontal(|ui| {
-            ui.add(egui::Image::new((self.logo.id(), egui::vec2(44.0, 44.0))).alt_text("Dropall"));
-            ui.vertical(|ui| {
-                ui.add_space(2.0);
-                ui.label(RichText::new("Dropall").size(26.0).strong());
-                ui.label(
-                    RichText::new(tr!(
-                        "Il downloader universale: video, musica, file e torrent",
-                        "The universal downloader: video, music, files and torrents"
-                    ))
-                    .color(ui.visuals().weak_text_color()),
-                );
-            });
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let label = tr!("Impostazioni", "Settings");
-                let open = self.home.settings;
-                let b = egui::Button::new(RichText::new(label).strong())
-                    .selected(open)
-                    .min_size(egui::vec2(0.0, 36.0));
-                if ui.add(b).clicked() {
-                    self.home.settings = !self.home.settings;
-                }
-                if speed > 1.0 {
-                    ui.label(
-                        RichText::new(tr!(
-                            format!("{} in totale", dm::fmt_speed(speed)),
-                            format!("{} in total", dm::fmt_speed(speed))
-                        ))
-                        .color(ui.visuals().weak_text_color()),
-                    );
-                }
-            });
-        });
-    }
-
     fn update_banner(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let mut start: Option<Release> = None;
         let mut restart = false;
@@ -1104,72 +1084,40 @@ impl App {
         });
     }
 
-    fn queue(&self, ui: &mut egui::Ui, wanted: impl Fn(home::Class) -> bool, history: bool) {
-        let shown: Vec<&JobUi> = self
-            .jobs
-            .iter()
-            .filter(|j| wanted(job_class(j.state)))
-            .collect();
-        if shown.is_empty() {
-            return;
-        }
-        card(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(tr!("Video e musica", "Video & music")).strong());
-                if self.running && !history {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(tr!("Annulla", "Cancel")).clicked() {
-                            self.cancel.store(true, Ordering::Relaxed);
-                        }
-                        ui.spinner();
-                    });
+    fn queue(&self, ui: &mut egui::Ui, wanted: impl Fn(home::Class) -> bool) {
+        let weak = ui.visuals().weak_text_color();
+        for j in self.jobs.iter().filter(|j| wanted(job_class(j.state))) {
+            let (state, col) = match j.state {
+                JobState::Waiting => (tr!("In attesa", "Waiting"), weak),
+                JobState::Running => (tr!("In corso", "Downloading"), ACCENT_TEXT),
+                JobState::Done => (tr!("Completato", "Completed"), OK),
+                JobState::Failed => (tr!("Non riuscito", "Failed"), ERR),
+            };
+            let running = j.state == JobState::Running;
+            let row = table::Row {
+                name: j.label.clone(),
+                kind: home::Kind::Media,
+                size: String::new(),
+                speed: String::new(),
+                status: if running {
+                    format!("{}%", (j.pct.clamp(0.0, 1.0) * 100.0).floor() as u32)
+                } else {
+                    state.to_string()
+                },
+                status_color: col,
+                fraction: running.then_some(j.pct),
+                detail: j.detail.clone(),
+                detail_color: (j.state == JobState::Failed).then_some(ERR),
+            };
+            table::row(ui, &row, |ui| {
+                if self.running
+                    && matches!(j.state, JobState::Waiting | JobState::Running)
+                    && table::primary(ui, tr!("Annulla", "Cancel"), false)
+                {
+                    self.cancel.store(true, Ordering::Relaxed);
                 }
             });
-            for j in shown {
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    let col = match j.state {
-                        JobState::Waiting => ui.visuals().weak_text_color(),
-                        JobState::Running => ACCENT_TEXT,
-                        JobState::Done => OK,
-                        JobState::Failed => ERR,
-                    };
-                    let (rect, _) =
-                        ui.allocate_exact_size(egui::vec2(12.0, 14.0), egui::Sense::hover());
-                    ui.painter().circle_filled(rect.center(), 5.0, col);
-                    home::kind_tag(ui, home::Kind::Media);
-                    let state = match j.state {
-                        JobState::Waiting => tr!("in attesa", "waiting"),
-                        JobState::Running => tr!("in corso", "in progress"),
-                        JobState::Done => tr!("completato", "completed"),
-                        JobState::Failed => tr!("non riuscito", "failed"),
-                    };
-                    let resp = ui.add(egui::Label::new(&j.label).truncate());
-                    // il colore da solo non basta: lo stato va detto anche a parole
-                    resp.widget_info(|| {
-                        egui::WidgetInfo::labeled(
-                            egui::Role::Label,
-                            true,
-                            format!("{}: {state}", j.label),
-                        )
-                    });
-                    if j.detail.is_empty() {
-                        ui.label(RichText::new(state).small().color(col));
-                    }
-                });
-                if j.state == JobState::Running {
-                    progress_row(ui, j.pct);
-                }
-                if !j.detail.is_empty() {
-                    let col = if j.state == JobState::Failed {
-                        ERR
-                    } else {
-                        ui.visuals().weak_text_color()
-                    };
-                    ui.label(RichText::new(&j.detail).small().color(col));
-                }
-            }
-        });
+        }
     }
 
     /// Controlla se qualche download è appena finito e, se l'utente vuole, lo dice con un avviso di sistema.
@@ -1231,76 +1179,6 @@ impl App {
                     }
                 });
         });
-    }
-
-    fn footer(&mut self, ui: &mut egui::Ui) {
-        ui.separator();
-        let yt = self.tools.ytdlp.as_deref().unwrap_or("…");
-        let ok = |b: bool| if b { "ok" } else { tr!("manca", "missing") };
-        ui.label(
-            RichText::new(format!(
-                "Dropall {} · yt-dlp {} · ffmpeg {} · Deno {} · mp3rgain {} · libtorrent {}",
-                selfupdate::CURRENT,
-                yt,
-                ok(self.tools.ffmpeg.is_some()),
-                ok(self.tools.deno.is_some()),
-                self.tools
-                    .mp3rgain_version
-                    .as_deref()
-                    .unwrap_or(tr!("manca", "missing")),
-                crate::torrent::version(),
-            ))
-            .small()
-            .color(ui.visuals().weak_text_color()),
-        );
-        if !self.blocklist_status.is_empty() {
-            ui.label(
-                RichText::new(&self.blocklist_status)
-                    .small()
-                    .color(ui.visuals().weak_text_color()),
-            );
-        }
-        if !self.update_status.is_empty() {
-            ui.label(
-                RichText::new(&self.update_status)
-                    .small()
-                    .color(ui.visuals().weak_text_color()),
-            );
-        }
-        ui.horizontal_wrapped(|ui| {
-            ui.checkbox(
-                &mut self.cfg.notify_done,
-                tr!(
-                    "Avvisami quando un download è finito",
-                    "Notify me when a download is finished"
-                ),
-            );
-            ui.checkbox(
-                &mut self.cfg.tray,
-                tr!(
-                    "Minimizza nell'area di notifica (i download continuano)",
-                    "Minimize to the system tray (downloads keep going)"
-                ),
-            );
-            if ui
-                .small_button(tr!("Licenze e crediti", "Licenses & credits"))
-                .clicked()
-            {
-                self.show_licenses = !self.show_licenses;
-            }
-            if ui
-                .small_button(tr!("Avvertenze legali", "Legal notice"))
-                .clicked()
-            {
-                self.show_legal = !self.show_legal;
-                self.legal_reminder = false;
-            }
-        });
-        ui.label(
-            RichText::new(tr!("Usa Dropall solo per contenuti che hai il diritto di scaricare e condividere. Sei tu il responsabile di ciò che scarichi: rispetta il diritto d'autore e i termini dei servizi.", "Use Dropall only for content you have the right to download and share. You are responsible for what you download: respect copyright and the services' terms."))
-                .small()
-                .color(ui.visuals().weak_text_color()),
-        );
     }
 }
 
@@ -1400,15 +1278,15 @@ fn configure_style(ctx: &egui::Context) {
         v.dark_mode = true;
         // testo chiaro (14:1 sullo sfondo), secondario ben leggibile (8:1)
         v.widgets.noninteractive.fg_stroke =
-            egui::Stroke::new(1.0, Color32::from_rgb(226, 226, 232));
-        v.widgets.inactive.fg_stroke = egui::Stroke::new(1.0, Color32::from_rgb(232, 232, 238));
+            egui::Stroke::new(1.0, Color32::from_rgb(230, 239, 238));
+        v.widgets.inactive.fg_stroke = egui::Stroke::new(1.0, Color32::from_rgb(234, 242, 241));
         v.widgets.hovered.fg_stroke = egui::Stroke::new(1.5, Color32::WHITE);
         v.widgets.active.fg_stroke = egui::Stroke::new(1.5, Color32::WHITE);
-        v.weak_text_color = Some(Color32::from_rgb(172, 172, 182));
-        v.panel_fill = Color32::from_rgb(20, 20, 22);
-        v.window_fill = Color32::from_rgb(26, 26, 29);
-        v.extreme_bg_color = Color32::from_rgb(12, 12, 14); // sfondo dei campi e delle barre
-        v.faint_bg_color = Color32::from_rgb(28, 28, 31);
+        v.weak_text_color = Some(Color32::from_rgb(158, 184, 184));
+        v.panel_fill = Color32::from_rgb(12, 23, 25);
+        v.window_fill = Color32::from_rgb(15, 30, 33);
+        v.extreme_bg_color = Color32::from_rgb(8, 17, 19); // sfondo dei campi e delle barre
+        v.faint_bg_color = Color32::from_rgb(19, 37, 41);
         v.override_text_color = None;
 
         // accento arancione: selezione, barra di avanzamento, link, bordo del campo con focus
@@ -1419,19 +1297,19 @@ fn configure_style(ctx: &egui::Context) {
         v.hyperlink_color = ACCENT_TEXT;
 
         v.widgets.noninteractive.bg_fill = CARD_BG;
-        v.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, Color32::from_rgb(52, 52, 57));
-        v.widgets.inactive.bg_fill = Color32::from_rgb(44, 44, 49);
+        v.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, LINE);
+        v.widgets.inactive.bg_fill = Color32::from_rgb(30, 52, 57);
         // contorno ben visibile su caselle, menu e pulsanti (prima si confondevano con lo sfondo)
-        v.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, Color32::from_rgb(104, 104, 114));
-        v.widgets.inactive.weak_bg_fill = Color32::from_rgb(44, 44, 49);
-        v.widgets.hovered.bg_fill = Color32::from_rgb(58, 52, 48);
-        v.widgets.hovered.weak_bg_fill = Color32::from_rgb(58, 52, 48);
+        v.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, Color32::from_rgb(70, 106, 112));
+        v.widgets.inactive.weak_bg_fill = Color32::from_rgb(30, 52, 57);
+        v.widgets.hovered.bg_fill = Color32::from_rgb(40, 66, 70);
+        v.widgets.hovered.weak_bg_fill = Color32::from_rgb(40, 66, 70);
         v.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, ACCENT);
         v.widgets.active.bg_fill = ACCENT;
         v.widgets.active.weak_bg_fill = ACCENT;
         v.widgets.active.bg_stroke = egui::Stroke::new(1.0, ACCENT_TEXT);
-        v.widgets.open.bg_fill = Color32::from_rgb(58, 52, 48);
-        v.widgets.open.weak_bg_fill = Color32::from_rgb(58, 52, 48);
+        v.widgets.open.bg_fill = Color32::from_rgb(40, 66, 70);
+        v.widgets.open.weak_bg_fill = Color32::from_rgb(40, 66, 70);
 
         let r = egui::CornerRadius::same(8);
         v.widgets.noninteractive.corner_radius = r;
@@ -1439,27 +1317,6 @@ fn configure_style(ctx: &egui::Context) {
         v.widgets.hovered.corner_radius = r;
         v.widgets.active.corner_radius = r;
         v.widgets.open.corner_radius = r;
-    });
-}
-
-/// Barra di avanzamento con la percentuale di completamento accanto.
-fn progress_row(ui: &mut egui::Ui, fraction: f32) {
-    let f = fraction.clamp(0.0, 1.0);
-    ui.horizontal(|ui| {
-        let w = (ui.available_width() - 56.0).max(40.0);
-        ui.add(
-            egui::ProgressBar::new(f)
-                .fill(ACCENT)
-                .desired_width(w)
-                .desired_height(8.0)
-                .corner_radius(4),
-        );
-        // arrotondato per difetto: "100%" compare solo a lavoro finito
-        let pct = (f * 100.0).floor() as u32;
-        ui.add_sized(
-            [44.0, 16.0],
-            egui::Label::new(RichText::new(format!("{pct}%")).strong()),
-        );
     });
 }
 

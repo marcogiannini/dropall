@@ -29,6 +29,15 @@ impl Kind {
         }
     }
 
+    /// Nome breve per la colonna «Tipo» della tabella.
+    pub fn short(self) -> &'static str {
+        match self {
+            Kind::Media => tr!("Video/audio", "Video/audio"),
+            Kind::File => tr!("File", "File"),
+            Kind::Torrent => "Torrent",
+        }
+    }
+
     /// (sfondo, testo): tinte scure con testo chiaro, contrasto oltre 7:1.
     fn colors(self) -> (Color32, Color32) {
         match self {
@@ -72,18 +81,6 @@ pub fn detect(line: &str) -> Kind {
     }
 }
 
-/// Etichetta piccola con il tipo, davanti al nome nell'elenco. Il tipo è scritto a parole.
-pub fn kind_tag(ui: &mut egui::Ui, kind: Kind) {
-    let (bg, fg) = kind.colors();
-    egui::Frame::new()
-        .fill(bg)
-        .corner_radius(6)
-        .inner_margin(egui::Margin::symmetric(7, 1))
-        .show(ui, |ui| {
-            ui.label(RichText::new(kind.name()).small().strong().color(fg));
-        });
-}
-
 /// A che punto è un download: ancora da fare, finito bene o finito male.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Class {
@@ -118,7 +115,17 @@ pub struct HomeUi {
     /// tipo scelto a mano al posto di quello riconosciuto
     pub forced: Option<Kind>,
     pub filter: Filter,
-    pub settings: bool,
+    pub page: Page,
+}
+
+/// Pagine della barra laterale.
+#[derive(Default, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Page {
+    #[default]
+    Download,
+    Queues,
+    Torrent,
+    Settings,
 }
 
 fn lines_of(text: &str) -> Vec<String> {
@@ -528,8 +535,7 @@ impl App {
             );
         });
         ui.add_space(4.0);
-        let shown = self.rows(ui, &snap, &tors, |c| c == Class::Active, false);
-        if shown == 0 {
+        if active == 0 {
             ui.label(
                 RichText::new(tr!(
                     "Nessun download in corso.",
@@ -537,8 +543,13 @@ impl App {
                 ))
                 .color(ui.visuals().weak_text_color()),
             );
+        } else {
+            super::table::table(ui, |ui| {
+                super::table::header(ui);
+                self.rows(ui, &snap, &tors, |c| c == Class::Active);
+            });
         }
-        ui.add_space(14.0);
+        ui.add_space(16.0);
 
         // 2. storico: finiti bene o male, con i filtri
         ui.horizontal_wrapped(|ui| {
@@ -568,8 +579,12 @@ impl App {
         });
         ui.add_space(8.0);
         let filter = self.home.filter;
-        let shown = self.rows(ui, &snap, &tors, |c| filter.accepts(c), true);
-        if shown == 0 {
+        let in_history = match filter {
+            Filter::All => done + failed,
+            Filter::Done => done,
+            Filter::Failed => failed,
+        };
+        if in_history == 0 {
             empty_state(
                 ui,
                 tr!("Storico vuoto", "Nothing in the history"),
@@ -578,6 +593,11 @@ impl App {
                     "Finished downloads, and those that went wrong, show up here."
                 ),
             );
+        } else {
+            super::table::table(ui, |ui| {
+                super::table::header(ui);
+                self.rows(ui, &snap, &tors, |c| filter.accepts(c));
+            });
         }
     }
 
@@ -589,17 +609,13 @@ impl App {
         snap: &crate::dm::Snapshot,
         tors: &[crate::torrent::TorrentItem],
         wanted: impl Fn(Class) -> bool,
-        history: bool,
     ) -> usize {
         let mut shown = self
             .jobs
             .iter()
             .filter(|j| wanted(super::job_class(j.state)))
             .count();
-        self.queue(ui, &wanted, history);
-        if shown > 0 {
-            ui.add_space(6.0);
-        }
+        self.queue(ui, &wanted);
         for it in tors.iter().filter(|t| {
             wanted(match t.state {
                 TState::Finished | TState::Seeding => Class::Done,
@@ -609,7 +625,6 @@ impl App {
         }) {
             shown += 1;
             self.torrent_row(ui, it);
-            ui.add_space(6.0);
         }
         // file, coda per coda (le frecce su/giù spostano dentro la propria coda)
         for q in &snap.queues {
@@ -625,40 +640,10 @@ impl App {
                 if wanted(c) {
                     shown += 1;
                     self.dm_row(ui, it, n == 0, n == last);
-                    ui.add_space(6.0);
                 }
             }
         }
         shown
-    }
-
-    /// Pannello delle impostazioni: limite di velocità, torrent e code dei file.
-    pub(super) fn settings_panel(&mut self, ui: &mut egui::Ui, _ctx: &egui::Context) {
-        let snap = self.dm.snapshot();
-        if !snap.queues.iter().any(|q| q.id == self.dm_ui.queue) {
-            self.dm_ui.queue = snap.queues.first().map(|q| q.id).unwrap_or(1);
-        }
-        ui.label(
-            RichText::new(tr!("Impostazioni", "Settings"))
-                .size(20.0)
-                .strong(),
-        );
-        ui.add_space(6.0);
-        self.dm_speed_card(ui);
-        ui.add_space(8.0);
-        self.torrent_options_card(ui);
-        ui.add_space(8.0);
-        ui.label(RichText::new(tr!("Code dei file", "File queues")).strong());
-        ui.label(
-            RichText::new(tr!(
-                "I nuovi file vanno nella coda selezionata. Ogni coda scarica un file dopo l'altro e si può pianificare.",
-                "New files go to the selected queue. Each queue downloads one file after another and can be scheduled."
-            ))
-            .small()
-            .color(ui.visuals().weak_text_color()),
-        );
-        ui.add_space(4.0);
-        self.dm_queues(ui, &snap.queues, &snap.items);
     }
 }
 

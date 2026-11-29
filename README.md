@@ -22,28 +22,29 @@ It runs on **Windows, Linux and macOS**, it is small and lightweight (the Linux 
   <tr>
     <td><img src="docs/screenshots/en-home.png" alt="One list with all downloads" width="100%"></td>
     <td><img src="docs/screenshots/en-link.png" alt="Pasting a link shows only the options that matter" width="100%"></td>
-    <td><img src="docs/screenshots/en-settings.png" alt="Settings panel" width="100%"></td>
+    <td><img src="docs/screenshots/en-settings.png" alt="Torrent options and block list" width="100%"></td>
   </tr>
   <tr>
     <td align="center"><sub>Everything in one list</sub></td>
     <td align="center"><sub>Paste a link, see its options</sub></td>
-    <td align="center"><sub>Settings</sub></td>
+    <td align="center"><sub>Torrent options and block list</sub></td>
   </tr>
 </table>
 
 ## What's new
 
+- **A new look, with a sidebar.** Dropall now has a sidebar with *Download*, *Queues*, *Torrent* and *Settings*, a calmer teal-and-orange dark theme, and a table for your downloads: one row per download with name, type, size, speed and status, a thin orange line for progress, and a **More** menu for pause, move, open folder and remove. File queues and torrent options are no longer buried in the settings.
 - **Block lists for torrents.** Dropall can refuse connections from the addresses on a PeerGuardian-style block list (anti-P2P organisations, spam, malware and attack sources). A public, daily-updated list is loaded when the app starts and refreshed from the Internet at every launch; if you are offline it uses the last saved copy. You can choose your own list (an address or a file in `.p2p`, eMule `ipfilter.dat` or plain IP format, also `.gz` or `.zip`) or turn it off in the torrent options.
 - **Same volume for all your music.** When you download audio as MP3 or M4A, Dropall can level the volume of every track with [mp3rgain](https://github.com/M-Igashi/mp3rgain), without re-encoding, so there is no quality loss. mp3rgain is downloaded and updated by itself at every launch, like yt-dlp. It can be turned off next to the audio format.
-- **A pop-up when a download finishes.** Dropall shows a system notification (a toast on Windows, a banner in the Notification Center on macOS, a desktop notification on Linux) when a video, file or torrent is done, or has failed, even while the window is minimized to the tray. If several finish together you get a single notice. You can turn it off with *Notify me when a download is finished* at the bottom of the window.
+- **A pop-up when a download finishes.** Dropall shows a system notification (a toast on Windows, a banner in the Notification Center on macOS, a desktop notification on Linux) when a video, file or torrent is done, or has failed, even while the window is minimized to the tray. If several finish together you get a single notice. You can turn it off with *Notify me when a download is finished* in *Settings*.
 - **Progress right under Download.** Active downloads now sit in their own “In progress” panel just below the Download button, and finished ones move to a “History” list with *All / Completed / With errors* filters.
 - **A gentle legal reminder.** After you have accepted the legal notice, Dropall shows it again every 50 launches, with a simple “Got it” button.
 - **Torrents have arrived.** Torrents work like everything else: paste magnet links or `.torrent` addresses, open `.torrent` files from your computer (or drag them onto the window), or click a magnet link in your browser and Dropall takes care of it. Powered by [libtorrent](https://github.com/arvidn/libtorrent).
 - **Keep downloading while it's out of the way.** Minimize Dropall and it tucks itself into the system tray; videos, files and torrents keep downloading.
 - **You always know how far along you are:** every progress bar now shows its percentage.
-- **One box for everything.** No more tabs: paste any link and Dropall works out by itself whether it is a video, a file or a torrent, then shows only the options that matter. Downloads in progress sit right under the Download button, with a history of finished ones below.
+- **One box for everything.** No more separate tabs for videos, files and torrents: paste any link and Dropall works out by itself whether it is a video, a file or a torrent, then shows only the options that matter. Downloads in progress sit right under the Download button, with a history of finished ones below.
 - **A dark, flat look.** Dark interface with an orange accent and high contrast, a new flat icon, and everything still works with screen readers.
-- **Legal notice.** On first launch Dropall asks you to read and accept a short notice about responsible use; you can read it again any time from the bottom of the window. See [Legal notice](#legal-notice).
+- **Legal notice.** On first launch Dropall asks you to read and accept a short notice about responsible use; you can read it again any time from *Settings → About*. See [Legal notice](#legal-notice).
 - **A new name and icon:** the program is now called Dropall.
 - **Windows installer** (`Dropall-Setup-windows-x86_64.exe`): installs for your user only, with no administrator rights, adds a Start menu entry and an uninstaller. The portable `.exe` is still there.
 - **Download manager** for any `http(s)` file: up to 16 connections per file, queues, a scheduler, and a speed limit that you can share across everything.
@@ -78,7 +79,7 @@ It runs on **Windows, Linux and macOS**, it is small and lightweight (the Linux 
 
 **System tray**
 
-- With the option at the bottom of the window (on by default), minimizing hides Dropall in the notification area while everything keeps downloading. Closing the window while something is downloading does the same. Click the icon to bring the window back; its menu has *Show* and *Quit*.
+- With the option in *Settings* (on by default), minimizing hides Dropall in the notification area while everything keeps downloading. Closing the window while something is downloading does the same. Click the icon to bring the window back; its menu has *Show* and *Quit*.
 - On Linux this uses the StatusNotifierItem standard (KDE, Xfce, Cinnamon, and GNOME with the AppIndicator extension). If your desktop has no tray, the window simply minimizes.
 
 **It looks after itself**
@@ -89,7 +90,7 @@ It runs on **Windows, Linux and macOS**, it is small and lightweight (the Linux 
   block list.
 - **Updates itself**: on every launch, right away (without waiting for the rest), it looks at the
   latest GitHub release and, if it is newer, downloads it, replaces the app and restarts it.
-  A line at the bottom of the window always tells you how the check went.
+  The *Settings* page always tells you how the check went.
   On Linux it works from the AppImage; it can be turned off in the advanced options.
 
 ### How the download manager behaves
@@ -230,7 +231,9 @@ To force the interface language (for testing): `DROPALL_LANG=it` or `DROPALL_LAN
 | `src/downloader.rs` | builds the yt-dlp commands, reads progress, cancels |
 | `src/dm.rs` | download manager engine: multi-connection, queues, scheduler, speed limit |
 | `src/app/legal.rs` | legal notice window (first launch, on demand and every 50 launches) |
-| `src/app/home.rs` | main screen: the smart link box, filters, the single list and the settings panel |
+| `src/app/home.rs` | Download page: the smart link box, filters and the lists of downloads in progress and history |
+| `src/app/shell.rs` | sidebar and the Queues, Torrent and Settings pages |
+| `src/app/table.rs` | the download table: columns, progress line, row buttons |
 | `src/app/dm_tab.rs` | file rows, queues, scheduler and speed limit |
 | `src/app/torrent_tab.rs` | torrent rows and options |
 | `src/torrent.rs` | Rust side of the torrent engine (session, links, `.torrent` files) |
@@ -249,7 +252,7 @@ To force the interface language (for testing): `DROPALL_LANG=it` or `DROPALL_LAN
 
 ## Common problems
 
-- **Automatic update does not start**: read the status line at the bottom of the window.
+- **Automatic update does not start**: read the status line in *Settings → Tools*.
   It says whether Dropall is already up to date, whether there is no release (or the repository
   is private: the app cannot read it, a public repository is needed), whether GitHub rate-limited
   the requests, or whether the release does not contain the file for your system. The *Check for
@@ -292,7 +295,7 @@ authors are not liable for damage or legal consequences arising from its use (se
 
 **In the app.** On first launch you must read the notice and confirm that you will use Dropall only for
 content you have the right to download; until then downloads are disabled. The notice stays available from
-*Legal notice* at the bottom of the window, and it pops up again every 50 launches as a reminder.
+*Legal notice* in *Settings → About*, and it pops up again every 50 launches as a reminder.
 
 **Rights holders.** Dropall hosts no content, so there is nothing to take down in this repository.
 If you believe the code itself infringes your rights, open an issue on the repository.

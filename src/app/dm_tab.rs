@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Download manager: righe dei file, code, pianificazione e limite di velocità.
-use super::{
-    accent_toggle, card, open_folder, progress_row, App, ACCENT, ERR, OK, ON_ACCENT, WARN,
-};
+use super::{accent_toggle, card, open_folder, App, ACCENT, ERR, OK, ON_ACCENT, WARN};
 use crate::dm::{self, Item, Queue, Schedule, State};
 use crate::tr;
 use eframe::egui::{self, Color32, RichText};
@@ -336,133 +334,111 @@ impl App {
 
     pub(super) fn dm_row(&mut self, ui: &mut egui::Ui, it: &Item, first: bool, last: bool) {
         let weak = ui.visuals().weak_text_color();
-        egui::Frame::group(ui.style())
-            .fill(super::CARD_BG)
-            .corner_radius(8)
-            .inner_margin(10)
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                let col = state_color(it.state, weak);
-                let state = state_text(it.state);
-                let r = ui.horizontal(|ui| {
-                    let (rect, _) =
-                        ui.allocate_exact_size(egui::vec2(12.0, 14.0), egui::Sense::hover());
-                    ui.painter().circle_filled(rect.center(), 5.0, col);
-                    super::home::kind_tag(ui, super::home::Kind::File);
-                    let r =
-                        ui.add(egui::Label::new(RichText::new(&it.file_name).strong()).truncate());
-                    r.widget_info(|| {
-                        egui::WidgetInfo::labeled(
-                            egui::Role::Label,
-                            true,
-                            format!("{}: {state}", it.file_name),
-                        )
-                    });
-                    ui.label(RichText::new(state).small().color(col));
-                });
-                let _ = r;
-
-                // dettagli
-                let size = match (it.total, it.state) {
-                    (Some(t), State::Done) => dm::fmt_size(t),
-                    (Some(t), _) => {
-                        format!("{} / {}", dm::fmt_size(it.downloaded), dm::fmt_size(t))
-                    }
-                    (None, _) if it.downloaded > 0 => dm::fmt_size(it.downloaded),
-                    _ => String::new(),
-                };
-                if matches!(it.state, State::Downloading | State::Paused | State::Queued)
-                    && it.total.is_some()
-                    && it.downloaded > 0
-                {
-                    progress_row(ui, it.fraction());
-                }
-                let mut parts: Vec<String> = Vec::new();
-                if !size.is_empty() {
-                    parts.push(size);
-                }
-                if it.state == State::Downloading && it.speed > 0.0 {
-                    parts.push(dm::fmt_speed(it.speed));
-                    if let Some(e) = it.eta_secs() {
-                        parts.push(tr!(
-                            format!("ancora {}", dm::fmt_hms(e)),
-                            format!("{} left", dm::fmt_hms(e))
-                        ));
-                    }
-                }
-                if it.state == State::Downloading && it.total.is_some() && !it.resumable {
-                    parts.push(
-                        tr!(
-                            "una sola connessione (il server non supporta le ripartenze)",
-                            "single connection (the server does not support resuming)"
-                        )
-                        .into(),
-                    );
-                }
-                if !parts.is_empty() {
-                    ui.label(RichText::new(parts.join(" · ")).small().color(weak));
-                }
-                if it.state == State::Failed && !it.error.is_empty() {
-                    ui.label(RichText::new(&it.error).small().color(ERR));
-                }
-                if it.state == State::Done {
-                    if let Some(p) = &it.final_path {
-                        ui.label(RichText::new(p.to_string_lossy()).small().color(weak));
-                    }
-                }
-
-                ui.horizontal_wrapped(|ui| {
-                    match it.state {
-                        State::Downloading | State::Queued => {
-                            if ui.small_button(tr!("Pausa", "Pause")).clicked() {
-                                self.dm.pause(it.id);
-                            }
-                        }
-                        State::Paused => {
-                            if ui.small_button(tr!("Riprendi", "Resume")).clicked() {
-                                self.dm.resume(it.id);
-                            }
-                        }
-                        State::Failed => {
-                            if ui.small_button(tr!("Riprova", "Retry")).clicked() {
-                                self.dm.resume(it.id);
-                            }
-                        }
-                        State::Done => {}
-                    }
-                    if it.state != State::Done {
-                        ui.add_enabled_ui(!first, |ui| {
-                            if ui.small_button(tr!("Su", "Up")).clicked() {
-                                self.dm.move_item(it.id, true);
-                            }
-                        });
-                        ui.add_enabled_ui(!last, |ui| {
-                            if ui.small_button(tr!("Giù", "Down")).clicked() {
-                                self.dm.move_item(it.id, false);
-                            }
-                        });
-                    }
+        let pct = (it.fraction() * 100.0).floor() as u32;
+        let has_progress = matches!(it.state, State::Downloading | State::Paused | State::Queued)
+            && it.total.is_some()
+            && it.downloaded > 0;
+        let status = match it.state {
+            State::Downloading if has_progress => match it.eta_secs() {
+                Some(e) if it.speed > 0.0 => tr!(
+                    format!("{pct}%, ancora {}", dm::fmt_hms(e)),
+                    format!("{pct}%, {} left", dm::fmt_hms(e))
+                ),
+                _ => format!("{pct}%"),
+            },
+            State::Paused if has_progress => {
+                format!("{}, {pct}%", state_text(it.state))
+            }
+            s => state_text(s).to_string(),
+        };
+        let mut detail = String::new();
+        let mut detail_color = None;
+        if it.state == State::Failed && !it.error.is_empty() {
+            detail = it.error.clone();
+            detail_color = Some(ERR);
+        } else if it.state == State::Done {
+            if let Some(p) = &it.final_path {
+                detail = p.to_string_lossy().into_owned();
+            }
+        } else if it.state == State::Downloading && it.total.is_some() && !it.resumable {
+            detail = tr!(
+                "Una sola connessione: il server non supporta le ripartenze",
+                "Single connection: the server does not support resuming"
+            )
+            .into();
+        }
+        let row = super::table::Row {
+            name: it.file_name.clone(),
+            kind: super::home::Kind::File,
+            size: match it.total {
+                Some(t) => dm::fmt_size(t),
+                None if it.downloaded > 0 => dm::fmt_size(it.downloaded),
+                None => String::new(),
+            },
+            speed: if it.state == State::Downloading && it.speed > 0.0 {
+                dm::fmt_speed(it.speed)
+            } else {
+                String::new()
+            },
+            status,
+            status_color: state_color(it.state, weak),
+            fraction: has_progress.then(|| it.fraction()),
+            detail,
+            detail_color,
+        };
+        let id = it.id;
+        super::table::row(ui, &row, |ui| {
+            ui.menu_button(tr!("Altro", "More"), |ui| {
+                if it.state != State::Done {
                     if ui
-                        .small_button(tr!("Apri cartella", "Open folder"))
+                        .add_enabled(!first, egui::Button::new(tr!("Sposta su", "Move up")))
                         .clicked()
                     {
-                        let dir: PathBuf = it
-                            .final_path
-                            .as_ref()
-                            .and_then(|p| p.parent().map(|d| d.to_path_buf()))
-                            .unwrap_or_else(|| it.dir.clone());
-                        open_folder(&dir);
+                        self.dm.move_item(id, true);
                     }
-                    let label = if it.state == State::Done {
-                        tr!("Rimuovi dall'elenco", "Remove from list")
-                    } else {
-                        tr!("Annulla e rimuovi", "Cancel and remove")
-                    };
-                    if ui.small_button(label).clicked() {
-                        self.dm.remove(it.id, false);
+                    if ui
+                        .add_enabled(!last, egui::Button::new(tr!("Sposta giù", "Move down")))
+                        .clicked()
+                    {
+                        self.dm.move_item(id, false);
                     }
-                });
+                }
+                if ui.button(tr!("Apri cartella", "Open folder")).clicked() {
+                    let dir: PathBuf = it
+                        .final_path
+                        .as_ref()
+                        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+                        .unwrap_or_else(|| it.dir.clone());
+                    open_folder(&dir);
+                }
+                let label = if it.state == State::Done {
+                    tr!("Rimuovi dall'elenco", "Remove from list")
+                } else {
+                    tr!("Annulla e rimuovi", "Cancel and remove")
+                };
+                if ui.button(label).clicked() {
+                    self.dm.remove(id, false);
+                }
             });
+            match it.state {
+                State::Downloading | State::Queued => {
+                    if super::table::primary(ui, tr!("Pausa", "Pause"), false) {
+                        self.dm.pause(id);
+                    }
+                }
+                State::Paused => {
+                    if super::table::primary(ui, tr!("Riprendi", "Resume"), false) {
+                        self.dm.resume(id);
+                    }
+                }
+                State::Failed => {
+                    if super::table::primary(ui, tr!("Riprova", "Retry"), true) {
+                        self.dm.resume(id);
+                    }
+                }
+                State::Done => {}
+            }
+        });
     }
 }
 

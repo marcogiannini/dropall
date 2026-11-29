@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Torrent: righe dell'elenco, opzioni e funzioni per aprire file .torrent.
-use super::{card, open_folder, progress_row, App, Msg, ERR, OK, WARN};
+use super::{card, open_folder, App, Msg, ERR, OK, WARN};
 use crate::dm::{fmt_hms, fmt_size, fmt_speed};
 use crate::torrent::{TState, TorrentItem};
 use crate::tr;
@@ -175,134 +175,118 @@ impl App {
 
     pub(super) fn torrent_row(&mut self, ui: &mut egui::Ui, it: &TorrentItem) {
         let weak = ui.visuals().weak_text_color();
-        egui::Frame::group(ui.style())
-            .fill(super::CARD_BG)
-            .corner_radius(8)
-            .inner_margin(10)
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                let col = state_color(it.state, weak);
-                let state = state_text(it.state);
-                let name = if it.name.is_empty() {
-                    it.hash.clone()
-                } else {
-                    it.name.clone()
-                };
-                ui.horizontal(|ui| {
-                    let (rect, _) =
-                        ui.allocate_exact_size(egui::vec2(12.0, 14.0), egui::Sense::hover());
-                    ui.painter().circle_filled(rect.center(), 5.0, col);
-                    super::home::kind_tag(ui, super::home::Kind::Torrent);
-                    let r = ui.add(egui::Label::new(RichText::new(&name).strong()).truncate());
-                    r.widget_info(|| {
-                        egui::WidgetInfo::labeled(
-                            egui::Role::Label,
-                            true,
-                            format!("{name}: {state}"),
+        let name = if it.name.is_empty() {
+            it.hash.clone()
+        } else {
+            it.name.clone()
+        };
+        let known = it.has_metadata && it.total > 0;
+        let pct = (it.fraction() * 100.0).floor() as u32;
+        let status = match it.state {
+            TState::Downloading if known => match it.eta_secs() {
+                Some(e) => tr!(
+                    format!("{pct}%, ancora {}", fmt_hms(e)),
+                    format!("{pct}%, {} left", fmt_hms(e))
+                ),
+                None => format!("{pct}%"),
+            },
+            TState::Paused if known => format!("{}, {pct}%", state_text(it.state)),
+            s => state_text(s).to_string(),
+        };
+        let mut parts: Vec<String> = Vec::new();
+        if it.state == TState::Error && !it.error.is_empty() {
+            parts.push(it.error.clone());
+        } else {
+            if it.up_rate > 0 {
+                parts.push(format!("upload {}", fmt_speed(it.up_rate as f64)));
+            }
+            if it.state != TState::Paused && it.state != TState::Error {
+                parts.push(tr!(
+                    format!("{} connessioni, {} seed", it.peers, it.seeds),
+                    format!("{} peers, {} seeds", it.peers, it.seeds)
+                ));
+            }
+            parts.push(it.save_path.clone());
+        }
+        let row = super::table::Row {
+            name,
+            kind: super::home::Kind::Torrent,
+            size: if known {
+                fmt_size(it.total)
+            } else {
+                String::new()
+            },
+            speed: if it.state == TState::Downloading {
+                fmt_speed(it.down_rate as f64)
+            } else {
+                String::new()
+            },
+            status,
+            status_color: state_color(it.state, weak),
+            fraction: known.then(|| it.fraction()),
+            detail: parts.join(" · "),
+            detail_color: (it.state == TState::Error).then_some(ERR),
+        };
+        super::table::row(ui, &row, |ui| {
+            ui.menu_button(tr!("Altro", "More"), |ui| {
+                if ui.button(tr!("Apri cartella", "Open folder")).clicked() {
+                    open_folder(&PathBuf::from(&it.save_path));
+                }
+                if ui
+                    .button(tr!("Rimuovi dall'elenco", "Remove from list"))
+                    .clicked()
+                {
+                    self.hub.remove(&it.hash, false);
+                }
+                if self.tor_ui.confirm_delete.as_deref() == Some(&it.hash) {
+                    if ui
+                        .button(
+                            RichText::new(tr!(
+                                "Conferma: elimina anche i file",
+                                "Confirm: delete files too"
+                            ))
+                            .color(ERR),
                         )
-                    });
-                    ui.label(RichText::new(state).small().color(col));
-                });
-                if it.has_metadata && it.total > 0 {
-                    progress_row(ui, it.fraction());
-                }
-                let mut parts: Vec<String> = Vec::new();
-                if it.has_metadata && it.total > 0 {
-                    parts.push(format!("{} / {}", fmt_size(it.done), fmt_size(it.total)));
-                }
-                if it.state == TState::Downloading {
-                    parts.push(fmt_speed(it.down_rate as f64));
-                    if let Some(e) = it.eta_secs() {
-                        parts.push(tr!(
-                            format!("ancora {}", fmt_hms(e)),
-                            format!("{} left", fmt_hms(e))
-                        ));
-                    }
-                }
-                if it.up_rate > 0 {
-                    parts.push(format!(
-                        "{} {}",
-                        tr!("upload", "upload"),
-                        fmt_speed(it.up_rate as f64)
-                    ));
-                }
-                if it.state != TState::Paused && it.state != TState::Error {
-                    parts.push(tr!(
-                        format!("{} connessioni, {} seed", it.peers, it.seeds),
-                        format!("{} peers, {} seeds", it.peers, it.seeds)
-                    ));
-                }
-                if !parts.is_empty() {
-                    ui.label(RichText::new(parts.join(" · ")).small().color(weak));
-                }
-                if it.state == TState::Error && !it.error.is_empty() {
-                    ui.label(RichText::new(&it.error).small().color(ERR));
-                }
-                ui.label(RichText::new(&it.save_path).small().color(weak));
-                ui.horizontal_wrapped(|ui| {
-                    match it.state {
-                        TState::Paused | TState::Error => {
-                            let l = if it.state == TState::Error {
-                                tr!("Riprova", "Retry")
-                            } else {
-                                tr!("Riprendi", "Resume")
-                            };
-                            if ui.small_button(l).clicked() {
-                                self.hub.resume(&it.hash);
-                            }
-                        }
-                        TState::Finished => {
-                            if ui
-                                .small_button(tr!("Condividi di nuovo", "Seed again"))
-                                .clicked()
-                            {
-                                self.hub.resume(&it.hash);
-                            }
-                        }
-                        _ => {
-                            let l = if it.state == TState::Seeding {
-                                tr!("Smetti di condividere", "Stop seeding")
-                            } else {
-                                tr!("Pausa", "Pause")
-                            };
-                            if ui.small_button(l).clicked() {
-                                self.hub.pause(&it.hash);
-                            }
-                        }
-                    }
-                    if ui
-                        .small_button(tr!("Apri cartella", "Open folder"))
                         .clicked()
                     {
-                        open_folder(&PathBuf::from(&it.save_path));
+                        self.hub.remove(&it.hash, true);
+                        self.tor_ui.confirm_delete = None;
                     }
-                    if ui
-                        .small_button(tr!("Rimuovi dall'elenco", "Remove from list"))
-                        .clicked()
-                    {
-                        self.hub.remove(&it.hash, false);
-                    }
-                    if self.tor_ui.confirm_delete.as_deref() == Some(&it.hash) {
-                        if ui
-                            .small_button(
-                                RichText::new(tr!(
-                                    "Conferma: elimina anche i file",
-                                    "Confirm: delete files too"
-                                ))
-                                .color(ERR),
-                            )
-                            .clicked()
-                        {
-                            self.hub.remove(&it.hash, true);
-                            self.tor_ui.confirm_delete = None;
-                        }
-                    } else if ui
-                        .small_button(tr!("Elimina con i file…", "Delete with files…"))
-                        .clicked()
-                    {
-                        self.tor_ui.confirm_delete = Some(it.hash.clone());
-                    }
-                });
+                } else if ui
+                    .button(tr!("Elimina con i file…", "Delete with files…"))
+                    .clicked()
+                {
+                    // il menu si chiude: riaprendolo compare la conferma
+                    self.tor_ui.confirm_delete = Some(it.hash.clone());
+                }
             });
+            match it.state {
+                TState::Paused | TState::Error => {
+                    let (l, strong) = if it.state == TState::Error {
+                        (tr!("Riprova", "Retry"), true)
+                    } else {
+                        (tr!("Riprendi", "Resume"), false)
+                    };
+                    if super::table::primary(ui, l, strong) {
+                        self.hub.resume(&it.hash);
+                    }
+                }
+                TState::Finished => {
+                    if super::table::primary(ui, tr!("Condividi", "Seed"), false) {
+                        self.hub.resume(&it.hash);
+                    }
+                }
+                _ => {
+                    let l = if it.state == TState::Seeding {
+                        tr!("Smetti", "Stop")
+                    } else {
+                        tr!("Pausa", "Pause")
+                    };
+                    if super::table::primary(ui, l, false) {
+                        self.hub.pause(&it.hash);
+                    }
+                }
+            }
+        });
     }
 }
