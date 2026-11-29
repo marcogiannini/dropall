@@ -33,6 +33,8 @@ Funziona su **Windows, Linux e macOS**, è piccolo e leggero (l'AppImage per Lin
 
 ## Novità
 
+- **Liste di blocco per i torrent.** Dropall può rifiutare le connessioni dagli indirizzi di una lista di blocco in stile PeerGuardian (organizzazioni anti-P2P, spam, malware e fonti di attacchi). Una lista pubblica, aggiornata ogni giorno, viene caricata all'apertura e riscaricata da Internet a ogni avvio; se sei offline usa l'ultima copia salvata. Nelle opzioni dei torrent puoi scegliere una lista tua (un indirizzo o un file in formato `.p2p`, `ipfilter.dat` di eMule o semplici IP, anche `.gz` o `.zip`) oppure spegnerla.
+- **Lo stesso volume per tutta la musica.** Quando scarichi audio in MP3 o M4A, Dropall può portare tutti i brani allo stesso volume con [mp3rgain](https://github.com/M-Igashi/mp3rgain), senza ricodificarli e quindi senza perdere qualità. mp3rgain si scarica e si aggiorna da solo a ogni avvio, come yt-dlp. Si disattiva accanto al formato audio.
 - **Un avviso quando un download finisce.** Dropall mostra una notifica di sistema (un avviso su Windows, un banner nel Centro notifiche su macOS, una notifica del desktop su Linux) quando un video, un file o un torrent è completato o non è riuscito, anche con la finestra nascosta nell'area di notifica. Se ne finiscono più d'uno insieme ricevi un solo avviso. Si disattiva con la casella *Avvisami quando un download è finito* in fondo alla finestra.
 - **L'avanzamento subito sotto Scarica.** I download attivi stanno in un pannello «In corso» appena sotto il pulsante Scarica; quando finiscono passano in uno «Storico» con i filtri *Tutti / Completati / Con errori*.
 - **Un promemoria legale discreto.** Dopo aver accettato le avvertenze, Dropall le mostra di nuovo ogni 50 avvii, con un semplice pulsante «Ho capito».
@@ -83,7 +85,8 @@ Funziona su **Windows, Linux e macOS**, è piccolo e leggero (l'AppImage per Lin
 
 - **Si prepara da solo**: al primo avvio scarica yt-dlp, ffmpeg e Deno
   (il runtime JavaScript che yt-dlp richiede per YouTube); a ogni avvio
-  controlla se esiste un yt-dlp più recente e lo aggiorna.
+  controlla se esiste un yt-dlp più recente e lo aggiorna. Lo stesso vale per mp3rgain e per la
+  lista di blocco dei torrent.
 - **Si aggiorna da solo**: a ogni avvio, subito (senza aspettare il resto), guarda l'ultima
   release GitHub e, se è più recente, la scarica, sostituisce l'app e la riavvia.
   In fondo alla finestra una riga dice sempre com'è andato il controllo.
@@ -262,7 +265,8 @@ Per forzare la lingua dell'interfaccia (prove): `DROPALL_LANG=it` oppure `DROPAL
 | `src/tray.rs` | icona nell'area di notifica |
 | `src/notify.rs` | avvisi di sistema quando un download finisce |
 | `src/ipc.rs` | istanza unica: passa link magnet e file `.torrent` all'app già aperta |
-| `src/tools.rs` | scarica/aggiorna yt-dlp, Deno, ffmpeg |
+| `src/tools.rs` | scarica/aggiorna yt-dlp, Deno, ffmpeg, mp3rgain |
+| `src/blocklist.rs` | liste di blocco dei torrent: formati, copia salvata, aggiornamento all'avvio |
 | `src/spotify.rs` | legge titolo/artista dai link Spotify |
 | `src/selfupdate.rs` | aggiornamento automatico dell'app |
 | `src/config.rs` | impostazioni salvate |

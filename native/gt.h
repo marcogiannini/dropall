@@ -51,6 +51,11 @@ void gt_resume(gt_session *s, const char *hash);
 /* kbps: 0 = unlimited. seed_after: keep seeding when download is complete. */
 void gt_set_limits(gt_session *s, int down_kbps, int up_kbps);
 void gt_set_seed_after(gt_session *s, int seed_after);
+/* Replaces the IP block list (PeerGuardian-style ranges). IPv4 ranges are host-order
+ * integers, IPv6 ranges are 16 bytes each (network order). n4 = n6 = 0 clears the filter.
+ * Returns 0 on success. */
+int gt_set_ip_filter(gt_session *s, const uint32_t *from4, const uint32_t *to4, int n4,
+                     const uint8_t *from6, const uint8_t *to6, int n6);
 
 /* Fills up to max entries, returns the number of torrents. */
 int gt_snapshot(gt_session *s, gt_info *out, int max);

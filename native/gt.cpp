@@ -7,6 +7,7 @@
 #include <libtorrent/create_torrent.hpp>
 #include <libtorrent/error_code.hpp>
 #include <libtorrent/hex.hpp>
+#include <libtorrent/ip_filter.hpp>
 #include <libtorrent/magnet_uri.hpp>
 #include <libtorrent/read_resume_data.hpp>
 #include <libtorrent/session.hpp>
@@ -213,6 +214,28 @@ void gt_set_limits(gt_session *s, int down_kbps, int up_kbps) {
     p.set_int(lt::settings_pack::download_rate_limit, down_kbps > 0 ? down_kbps * 1024 : 0);
     p.set_int(lt::settings_pack::upload_rate_limit, up_kbps > 0 ? up_kbps * 1024 : 0);
     s->ses.apply_settings(p);
+}
+
+int gt_set_ip_filter(gt_session *s, const uint32_t *from4, const uint32_t *to4, int n4,
+                     const uint8_t *from6, const uint8_t *to6, int n6) {
+    std::lock_guard<std::mutex> g(s->m);
+    try {
+        lt::ip_filter f;
+        for (int i = 0; i < n4; ++i) {
+            f.add_rule(lt::address_v4(from4[i]), lt::address_v4(to4[i]),
+                       lt::ip_filter::blocked);
+        }
+        for (int i = 0; i < n6; ++i) {
+            lt::address_v6::bytes_type a, b;
+            std::memcpy(a.data(), from6 + 16 * i, 16);
+            std::memcpy(b.data(), to6 + 16 * i, 16);
+            f.add_rule(lt::address_v6(a), lt::address_v6(b), lt::ip_filter::blocked);
+        }
+        s->ses.set_ip_filter(f);
+        return 0;
+    } catch (...) {
+        return -1;
+    }
 }
 
 void gt_set_seed_after(gt_session *s, int seed_after) {

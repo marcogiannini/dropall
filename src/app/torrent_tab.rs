@@ -120,6 +120,56 @@ impl App {
                 .small()
                 .color(ui.visuals().weak_text_color()),
             );
+            ui.separator();
+            if ui
+                .checkbox(
+                    &mut self.cfg.blocklist_enabled,
+                    tr!(
+                        "Blocca gli indirizzi di una lista (PeerGuardian), aggiornata a ogni avvio",
+                        "Block the addresses of a list (PeerGuardian), updated at every start"
+                    ),
+                )
+                .changed()
+            {
+                let ctx = ui.ctx().clone();
+                self.start_blocklist(&ctx);
+            }
+            ui.add_enabled_ui(self.cfg.blocklist_enabled, |ui| {
+                ui.horizontal(|ui| {
+                    let r = ui.add(
+                        egui::TextEdit::singleline(&mut self.cfg.blocklist_url)
+                            .hint_text(crate::blocklist::DEFAULT_URL)
+                            .desired_width(ui.available_width() - 120.0),
+                    );
+                    r.widget_info(|| {
+                        egui::WidgetInfo::labeled(
+                            egui::Role::TextInput,
+                            true,
+                            tr!(
+                                "Indirizzo o percorso della lista di blocco, vuoto per quella predefinita",
+                                "Address or path of the block list, empty for the default one"
+                            ),
+                        )
+                    });
+                    super::paste_fallback(ui.ctx(), &r);
+                    super::edit_menu(&r, &mut self.cfg.blocklist_url);
+                    let can = !self.blocklist_busy;
+                    if ui
+                        .add_enabled(can, egui::Button::new(tr!("Aggiorna ora", "Update now")))
+                        .clicked()
+                    {
+                        let ctx = ui.ctx().clone();
+                        self.start_blocklist(&ctx);
+                    }
+                });
+            });
+            if !self.blocklist_status.is_empty() {
+                ui.label(
+                    RichText::new(&self.blocklist_status)
+                        .small()
+                        .color(ui.visuals().weak_text_color()),
+                );
+            }
         });
     }
 

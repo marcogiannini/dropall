@@ -28,6 +28,8 @@ pub struct Toolset {
     pub ytdlp: PathBuf,
     pub ffmpeg_dir: Option<PathBuf>,
     pub deno: Option<PathBuf>,
+    /// mp3rgain: normalizza il volume di MP3 e M4A senza ricodificarli
+    pub mp3rgain: Option<PathBuf>,
 }
 
 struct Job {
@@ -447,6 +449,54 @@ fn num(s: Option<&str>) -> Option<f64> {
     s.and_then(|x| x.trim().parse::<f64>().ok())
 }
 
+/// Formati che mp3rgain sa regolare senza ricodificare (MP3 e AAC/M4A).
+fn normalizable(path: &str) -> bool {
+    std::path::Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "mp3" | "m4a" | "aac"))
+}
+
+/// Argomenti di mp3rgain: guadagno per brano (ReplayGain), con limite per evitare distorsioni.
+fn normalize_args(files: &[String]) -> Vec<String> {
+    let mut a: Vec<String> = ["-r", "-k", "-q"].iter().map(|s| s.to_string()).collect();
+    a.extend(files.iter().cloned());
+    a
+}
+
+/// Porta i file allo stesso volume. Un errore non rovina il download: va solo nel registro.
+fn normalize(bin: &std::path::Path, files: &[String], emit: &Emit) -> bool {
+    match tools::command(bin)
+        .args(normalize_args(files))
+        .stdin(Stdio::null())
+        .output()
+    {
+        Ok(out) => {
+            for l in String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .chain(String::from_utf8_lossy(&out.stderr).lines())
+                .filter(|l| !l.trim().is_empty())
+            {
+                emit(Event::Log(format!("mp3rgain: {l}")));
+            }
+            if !out.status.success() {
+                emit(Event::Log(tr!(
+                    "mp3rgain non è riuscito a normalizzare il volume: i file restano come sono.",
+                    "mp3rgain could not level the volume: the files are left as they are."
+                ).into()));
+            }
+            out.status.success()
+        }
+        Err(e) => {
+            emit(Event::Log(tr!(
+                format!("impossibile avviare mp3rgain: {e}"),
+                format!("could not start mp3rgain: {e}")
+            )));
+            false
+        }
+    }
+}
+
 fn run_job(
     job: &Job,
     cfg: &Config,
@@ -488,6 +538,7 @@ fn run_job(
     let mut last_error: Option<String> = None;
     let mut files = 0usize;
     let mut last_file = String::new();
+    let mut saved: Vec<String> = Vec::new();
     let mut title_seen = false;
     let mut cancelled = false;
 
@@ -506,6 +557,7 @@ fn run_job(
         if let Some(rest) = line.strip_prefix("GRBFILE|") {
             files += 1;
             last_file = rest.to_string();
+            saved.push(rest.to_string());
             emit(Event::Log(tr!(
                 format!("Salvato: {rest}"),
                 format!("Saved: {rest}")
@@ -572,6 +624,22 @@ fn run_job(
         return (false, tr!("Annullato", "Cancelled").into());
     }
     let success = status.map(|s| s.success()).unwrap_or(false);
+    // volume uniforme: solo per l'audio, e solo se il formato lo permette
+    let mut leveled = false;
+    if (success || files > 0) && (job.audio_only || cfg.mode == Mode::Audio) && cfg.normalize_audio
+    {
+        if let Some(bin) = &tools.mp3rgain {
+            let list: Vec<String> = saved.iter().filter(|f| normalizable(f)).cloned().collect();
+            if !list.is_empty() {
+                emit(Event::JobProgress {
+                    id: job.id,
+                    pct: 0.99,
+                    detail: tr!("normalizzo il volume…", "levelling the volume…").into(),
+                });
+                leveled = normalize(bin, &list, emit);
+            }
+        }
+    }
     match (success, files) {
         (true, _) | (false, 1..) => {
             let name = std::path::Path::new(&last_file)
@@ -583,14 +651,15 @@ fn run_job(
             } else {
                 tr!("Completato in parte", "Partially completed")
             };
-            (
-                true,
-                if name.is_empty() {
-                    note.into()
-                } else {
-                    format!("{note} · {name}")
-                },
-            )
+            let mut text = if name.is_empty() {
+                note.to_string()
+            } else {
+                format!("{note} · {name}")
+            };
+            if leveled {
+                text.push_str(tr!(" · volume normalizzato", " · volume levelled"));
+            }
+            (true, text)
         }
         _ => (
             false,
@@ -625,6 +694,7 @@ mod tests {
             ytdlp: "yt-dlp".into(),
             ffmpeg_dir: Some("/ff".into()),
             deno: Some("/dn/deno".into()),
+            mp3rgain: None,
         }
     }
 
@@ -778,6 +848,7 @@ mod tests {
             ytdlp: bin.into(),
             ffmpeg_dir: None,
             deno: None,
+            mp3rgain: None,
         };
         let emit: Emit = Arc::new(|e| {
             if let Event::Log(l) = e {
@@ -883,6 +954,7 @@ mod tests {
             ytdlp: bin.into(),
             ffmpeg_dir: None,
             deno: None,
+            mp3rgain: None,
         };
         let events = Arc::new(Mutex::new(Vec::<String>::new()));
         let ev = events.clone();
@@ -927,5 +999,16 @@ mod tests {
             "nessun evento di avanzamento"
         );
         assert_eq!(out.read_dir().unwrap().count(), 1);
+    }
+
+    #[test]
+    fn only_mp3_and_aac_are_levelled() {
+        assert!(normalizable("/m/Brano.MP3"));
+        assert!(normalizable("/m/a.m4a"));
+        assert!(!normalizable("/m/a.flac"));
+        assert!(!normalizable("/m/a.opus"));
+        assert!(!normalizable("/m/a.mp4"));
+        let a = normalize_args(&["/m/a.mp3".to_string()]);
+        assert_eq!(a, vec!["-r", "-k", "-q", "/m/a.mp3"]);
     }
 }

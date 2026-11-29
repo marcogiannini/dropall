@@ -72,7 +72,13 @@ enum Msg {
         ytdlp: String,
         ffmpeg: Option<PathBuf>,
         deno: Option<PathBuf>,
+        mp3rgain: Option<(PathBuf, String)>,
         warnings: Vec<String>,
+    },
+    /// stato della lista di blocco; `busy` finché sta scaricando
+    Blocklist {
+        text: String,
+        busy: bool,
     },
     ToolsFailed(String),
     UpdateCheck(Result<selfupdate::Check, String>),
@@ -123,6 +129,8 @@ struct ToolsUi {
     ytdlp: Option<String>,
     ffmpeg: Option<PathBuf>,
     deno: Option<PathBuf>,
+    mp3rgain: Option<PathBuf>,
+    mp3rgain_version: Option<String>,
     status: String,
     error: Option<String>,
     warnings: Vec<String>,
@@ -206,6 +214,8 @@ pub struct App {
     show_legal: bool,
     /// la finestra è il promemoria periodico, non una consultazione volontaria
     legal_reminder: bool,
+    blocklist_status: String,
+    blocklist_busy: bool,
     /// ricorda gli stati dei download per sapere quando ne finisce uno
     watcher: crate::notify::Watcher,
     /// casella di conferma nella finestra delle avvertenze legali
@@ -282,6 +292,8 @@ impl App {
             show_licenses: false,
             show_legal: legal_due,
             legal_reminder: legal_due,
+            blocklist_status: String::new(),
+            blocklist_busy: false,
             watcher: crate::notify::Watcher::default(),
             terms_check: false,
             held_torrents: Vec::new(),
@@ -309,6 +321,8 @@ impl App {
             app.add_torrent_inputs(initial);
         }
         app.start_setup(&cc.egui_ctx);
+        // la lista di blocco dei torrent si aggiorna a ogni avvio, come gli strumenti
+        app.start_blocklist(&cc.egui_ctx);
         // il controllo degli aggiornamenti parte subito, senza aspettare yt-dlp e ffmpeg
         app.start_update_check(&cc.egui_ctx);
         app
@@ -345,12 +359,69 @@ impl App {
             let ffmpeg = tools::ensure_ffmpeg(&mut status)
                 .map_err(|e| warnings.push(tr!(format!("ffmpeg non disponibile ({e:#}): serve per la conversione audio e l'unione video/audio. Installalo e riavvia."), format!("ffmpeg is not available ({e:#}): it is needed for audio conversion and merging video/audio. Install it and restart."))))
                 .ok();
+            let mp3rgain = tools::ensure_mp3rgain(&mut status)
+                .map(|v| (tools::mp3rgain_path(), v))
+                .map_err(|e| warnings.push(tr!(format!("mp3rgain non disponibile ({e:#}): il volume dei brani non verrà normalizzato."), format!("mp3rgain is not available ({e:#}): track volume will not be levelled."))))
+                .ok();
             send(Msg::ToolsReady {
                 ytdlp,
                 ffmpeg,
                 deno,
+                mp3rgain,
                 warnings,
             });
+        });
+    }
+
+    /// Carica la lista di blocco salvata (subito) e la aggiorna da Internet (in un thread a parte).
+    pub(super) fn start_blocklist(&mut self, ctx: &egui::Context) {
+        if !self.cfg.blocklist_enabled {
+            self.hub.set_blocklist(None);
+            self.blocklist_status = tr!("Lista di blocco disattivata.", "Block list is off.").into();
+            return;
+        }
+        if self.blocklist_busy {
+            return;
+        }
+        self.blocklist_busy = true;
+        self.blocklist_status = tr!("Lista di blocco: preparazione…", "Block list: preparing…").into();
+        let send = self.sender(ctx);
+        let hub = self.hub.clone();
+        let url = self.cfg.blocklist_url.clone();
+        thread::spawn(move || {
+            // prima la copia salvata, così il blocco vale da subito anche senza rete
+            let mut cached = 0usize;
+            if let Some(r) = crate::blocklist::load_cache() {
+                cached = r.len();
+                hub.set_blocklist(Some(Arc::new(r)));
+                send(Msg::Blocklist {
+                    text: tr!(
+                        format!("Lista di blocco: {cached} intervalli (copia salvata). Controllo gli aggiornamenti…"),
+                        format!("Block list: {cached} ranges (saved copy). Checking for updates…")
+                    ),
+                    busy: true,
+                });
+            }
+            let mut st = |s: String| send(Msg::Blocklist { text: s, busy: true });
+            let text = match crate::blocklist::refresh(&url, &mut st) {
+                Ok(r) => {
+                    let n = r.len();
+                    hub.set_blocklist(Some(Arc::new(r)));
+                    tr!(
+                        format!("Lista di blocco aggiornata: {n} intervalli."),
+                        format!("Block list updated: {n} ranges.")
+                    )
+                }
+                Err(e) if cached > 0 => tr!(
+                    format!("Lista di blocco: aggiornamento non riuscito ({e:#}); uso la copia salvata ({cached} intervalli)."),
+                    format!("Block list: update failed ({e:#}); using the saved copy ({cached} ranges).")
+                ),
+                Err(e) => tr!(
+                    format!("Lista di blocco non attiva: {e:#}"),
+                    format!("Block list is not active: {e:#}")
+                ),
+            };
+            send(Msg::Blocklist { text, busy: false });
         });
     }
 
@@ -402,6 +473,7 @@ impl App {
             ytdlp: tools::ytdlp_path(),
             ffmpeg_dir: self.tools.ffmpeg.clone(),
             deno: self.tools.deno.clone(),
+            mp3rgain: self.tools.mp3rgain.clone(),
         };
         let send = self.sender(ctx);
         let emit: Emit = Arc::new(move |e| send(Msg::Dl(e)));
@@ -433,13 +505,22 @@ impl App {
                 ytdlp,
                 ffmpeg,
                 deno,
+                mp3rgain,
                 warnings,
             } => {
                 self.tools.busy = false;
+                (self.tools.mp3rgain, self.tools.mp3rgain_version) = match mp3rgain {
+                    Some((p, v)) => (Some(p), Some(v)),
+                    None => (None, None),
+                };
                 self.tools.ytdlp = Some(ytdlp);
                 self.tools.ffmpeg = ffmpeg;
                 self.tools.deno = deno;
                 self.tools.warnings = warnings;
+            }
+            Msg::Blocklist { text, busy } => {
+                self.blocklist_status = text;
+                self.blocklist_busy = busy;
             }
             Msg::ToolsFailed(e) => {
                 self.tools.busy = false;
@@ -907,6 +988,22 @@ impl App {
                                     });
                             });
                             ui.end_row();
+                            ui.label(tr!("Volume", "Volume"));
+                            let can = matches!(self.cfg.audio_format.as_str(), "mp3" | "m4a");
+                            ui.add_enabled_ui(can, |ui| {
+                                ui.checkbox(
+                                    &mut self.cfg.normalize_audio,
+                                    tr!(
+                                        "Porta tutti i brani allo stesso volume",
+                                        "Level all tracks to the same volume"
+                                    ),
+                                )
+                                .on_hover_text(tr!(
+                                    "Con mp3rgain, senza ricodificare: funziona con MP3 e M4A.",
+                                    "With mp3rgain, without re-encoding: works with MP3 and M4A."
+                                ));
+                            });
+                            ui.end_row();
                         }
                     }
                     ui.label(tr!("Salva in", "Save to"));
@@ -1135,16 +1232,24 @@ impl App {
         let ok = |b: bool| if b { "ok" } else { tr!("manca", "missing") };
         ui.label(
             RichText::new(format!(
-                "Dropall {} · yt-dlp {} · ffmpeg {} · Deno {} · libtorrent {}",
+                "Dropall {} · yt-dlp {} · ffmpeg {} · Deno {} · mp3rgain {} · libtorrent {}",
                 selfupdate::CURRENT,
                 yt,
                 ok(self.tools.ffmpeg.is_some()),
                 ok(self.tools.deno.is_some()),
+                self.tools.mp3rgain_version.as_deref().unwrap_or(tr!("manca", "missing")),
                 crate::torrent::version(),
             ))
             .small()
             .color(ui.visuals().weak_text_color()),
         );
+        if !self.blocklist_status.is_empty() {
+            ui.label(
+                RichText::new(&self.blocklist_status)
+                    .small()
+                    .color(ui.visuals().weak_text_color()),
+            );
+        }
         if !self.update_status.is_empty() {
             ui.label(
                 RichText::new(&self.update_status)

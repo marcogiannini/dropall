@@ -49,6 +49,12 @@ pub struct Config {
     pub launch_count: u32,
     /// avviso di sistema quando un download finisce
     pub notify_done: bool,
+    /// torrent: blocca gli indirizzi di una lista (PeerGuardian) aggiornata a ogni avvio
+    pub blocklist_enabled: bool,
+    /// indirizzo (o percorso) della lista di blocco; vuoto = quella predefinita
+    pub blocklist_url: String,
+    /// audio MP3 e M4A: porta tutti i brani allo stesso volume senza ricodificarli (mp3rgain)
+    pub normalize_audio: bool,
 }
 
 impl Default for Config {
@@ -70,6 +76,9 @@ impl Default for Config {
             terms_accepted: false,
             launch_count: 0,
             notify_done: true,
+            blocklist_enabled: true,
+            blocklist_url: String::new(),
+            normalize_audio: true,
             dm_connections: 8,
             speed_limit_kbps: 0,
             out_dir,

@@ -305,3 +305,11 @@ Apache License
       of your accepting any such warranty or additional liability.
 
    END OF TERMS AND CONDITIONS
+
+Downloaded at run time, not part of the program / Scaricati durante l'uso,
+non fanno parte del programma:
+ - mp3rgain — https://github.com/M-Igashi/mp3rgain — MIT License,
+   Copyright (c) M-Igashi. Lossless MP3/AAC volume adjustment; Dropall
+   downloads the official release and runs it as a separate program.
+ - BT_BlockLists — https://github.com/Naunter/BT_BlockLists — public domain
+   (Unlicense). Default torrent block list; it collects other public lists.

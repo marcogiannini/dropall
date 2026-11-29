@@ -9,6 +9,8 @@ Videos, music, files and torrents: paste a link, press a button, and Dropall doe
 </p>
 
 ### What's new
+- **Block lists for torrents.** Dropall can refuse connections from addresses on a PeerGuardian-style block list. A public, daily-updated list is refreshed at every launch (the last saved copy is used offline); you can pick your own list or turn it off in the torrent options.
+- **Same volume for all your music.** Audio downloaded as MP3 or M4A can be levelled with [mp3rgain](https://github.com/M-Igashi/mp3rgain) without re-encoding, so there is no quality loss. mp3rgain is downloaded and updated by itself at every launch, and the option sits next to the audio format.
 - **A pop-up when a download finishes.** Dropall shows a system notification (Windows, macOS or Linux) when a video, file or torrent is done or has failed, even while the window is minimized to the tray. Several downloads finishing together make a single notice, and you can turn it off at the bottom of the window.
 - **Progress right under Download.** Active downloads now sit in their own “In progress” panel just below the Download button; finished ones move to a “History” list with “All / Completed / With errors” filters.
 - **A gentle legal reminder.** Once you have accepted the legal notice, Dropall shows it again every 50 launches, with a simple “Got it” button.

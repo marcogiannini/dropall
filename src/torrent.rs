@@ -153,6 +153,15 @@ mod sys {
             pub fn gt_resume(s: *mut gt_session, hash: *const c_char);
             pub fn gt_set_limits(s: *mut gt_session, down_kbps: c_int, up_kbps: c_int);
             pub fn gt_set_seed_after(s: *mut gt_session, seed_after: c_int);
+            pub fn gt_set_ip_filter(
+                s: *mut gt_session,
+                from4: *const u32,
+                to4: *const u32,
+                n4: c_int,
+                from6: *const u8,
+                to6: *const u8,
+                n6: c_int,
+            ) -> c_int;
             pub fn gt_snapshot(s: *mut gt_session, out: *mut GtInfo, max: c_int) -> c_int;
             pub fn gt_save_all(s: *mut gt_session);
             pub fn gt_make_torrent(
@@ -205,6 +214,17 @@ mod sys {
         pub unsafe fn gt_resume(_: *mut gt_session, _: *const c_char) {}
         pub unsafe fn gt_set_limits(_: *mut gt_session, _: c_int, _: c_int) {}
         pub unsafe fn gt_set_seed_after(_: *mut gt_session, _: c_int) {}
+        pub unsafe fn gt_set_ip_filter(
+            _: *mut gt_session,
+            _: *const u32,
+            _: *const u32,
+            _: c_int,
+            _: *const u8,
+            _: *const u8,
+            _: c_int,
+        ) -> c_int {
+            -1
+        }
         pub unsafe fn gt_snapshot(_: *mut gt_session, _: *mut GtInfo, _: c_int) -> c_int {
             0
         }
@@ -360,6 +380,26 @@ impl Session {
         // SAFETY: plain values.
         unsafe { gt_set_limits(self.ptr(), down_kbps as c_int, up_kbps as c_int) }
     }
+    /// Sostituisce la lista di indirizzi bloccati (vuota = nessun blocco).
+    pub fn set_ip_filter(&self, r: &crate::blocklist::Ranges) -> bool {
+        let from4: Vec<u32> = r.v4.iter().map(|x| x.0).collect();
+        let to4: Vec<u32> = r.v4.iter().map(|x| x.1).collect();
+        let from6: Vec<u8> = r.v6.iter().flat_map(|x| x.0).collect();
+        let to6: Vec<u8> = r.v6.iter().flat_map(|x| x.1).collect();
+        // SAFETY: gli array hanno esattamente n4 interi e n6*16 byte.
+        let rc = unsafe {
+            gt_set_ip_filter(
+                self.ptr(),
+                from4.as_ptr(),
+                to4.as_ptr(),
+                from4.len() as c_int,
+                from6.as_ptr(),
+                to6.as_ptr(),
+                r.v6.len() as c_int,
+            )
+        };
+        rc == 0
+    }
     pub fn set_seed_after(&self, on: bool) {
         // SAFETY: plain value.
         unsafe { gt_set_seed_after(self.ptr(), on as c_int) }
@@ -422,6 +462,7 @@ pub struct Hub {
     repaint: Arc<dyn Fn() + Send + Sync>,
     seed_after: Mutex<bool>,
     limits: Mutex<(u32, u32)>,
+    blocklist: Mutex<Option<Arc<crate::blocklist::Ranges>>>,
 }
 
 impl Hub {
@@ -433,6 +474,7 @@ impl Hub {
             repaint: Arc::new(repaint),
             seed_after: Mutex::new(false),
             limits: Mutex::new((0, 0)),
+            blocklist: Mutex::new(None),
         });
         let has_saved = std::fs::read_dir(&hub.state_dir)
             .map(|d| {
@@ -466,6 +508,9 @@ impl Hub {
         s.set_seed_after(*self.seed_after.lock().unwrap());
         let (d, u) = *self.limits.lock().unwrap();
         s.set_limits(d, u);
+        if let Some(b) = self.blocklist.lock().unwrap().as_ref() {
+            s.set_ip_filter(b);
+        }
         *g = Some(s.clone());
         Ok(s)
     }
@@ -478,6 +523,16 @@ impl Hub {
         *self.seed_after.lock().unwrap() = on;
         if let Some(s) = self.session.lock().unwrap().as_ref() {
             s.set_seed_after(on);
+        }
+    }
+
+    /// Imposta (o toglie, con `None`) la lista di indirizzi da rifiutare. Vale subito per i
+    /// torrent in corso e per quelli che verranno aggiunti.
+    pub fn set_blocklist(&self, ranges: Option<Arc<crate::blocklist::Ranges>>) {
+        *self.blocklist.lock().unwrap() = ranges.clone();
+        if let Some(s) = self.session.lock().unwrap().as_ref() {
+            let none = crate::blocklist::Ranges::default();
+            s.set_ip_filter(ranges.as_deref().unwrap_or(&none));
         }
     }
 

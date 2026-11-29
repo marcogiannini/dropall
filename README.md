@@ -33,6 +33,8 @@ It runs on **Windows, Linux and macOS**, it is small and lightweight (the Linux 
 
 ## What's new
 
+- **Block lists for torrents.** Dropall can refuse connections from the addresses on a PeerGuardian-style block list (anti-P2P organisations, spam, malware and attack sources). A public, daily-updated list is loaded when the app starts and refreshed from the Internet at every launch; if you are offline it uses the last saved copy. You can choose your own list (an address or a file in `.p2p`, eMule `ipfilter.dat` or plain IP format, also `.gz` or `.zip`) or turn it off in the torrent options.
+- **Same volume for all your music.** When you download audio as MP3 or M4A, Dropall can level the volume of every track with [mp3rgain](https://github.com/M-Igashi/mp3rgain), without re-encoding, so there is no quality loss. mp3rgain is downloaded and updated by itself at every launch, like yt-dlp. It can be turned off next to the audio format.
 - **A pop-up when a download finishes.** Dropall shows a system notification (a toast on Windows, a banner in the Notification Center on macOS, a desktop notification on Linux) when a video, file or torrent is done, or has failed, even while the window is minimized to the tray. If several finish together you get a single notice. You can turn it off with *Notify me when a download is finished* at the bottom of the window.
 - **Progress right under Download.** Active downloads now sit in their own “In progress” panel just below the Download button, and finished ones move to a “History” list with *All / Completed / With errors* filters.
 - **A gentle legal reminder.** After you have accepted the legal notice, Dropall shows it again every 50 launches, with a simple “Got it” button.
@@ -83,7 +85,8 @@ It runs on **Windows, Linux and macOS**, it is small and lightweight (the Linux 
 
 - **Sets itself up**: on first launch it downloads yt-dlp, ffmpeg and Deno
   (the JavaScript runtime yt-dlp needs for YouTube); on every launch it checks
-  whether a newer yt-dlp exists and updates it.
+  whether a newer yt-dlp exists and updates it. The same goes for mp3rgain and for the torrent
+  block list.
 - **Updates itself**: on every launch, right away (without waiting for the rest), it looks at the
   latest GitHub release and, if it is newer, downloads it, replaces the app and restarts it.
   A line at the bottom of the window always tells you how the check went.
@@ -262,7 +265,8 @@ To force the interface language (for testing): `DROPALL_LANG=it` or `DROPALL_LAN
 | `src/tray.rs` | system tray icon |
 | `src/notify.rs` | system notifications when a download finishes |
 | `src/ipc.rs` | single instance: forwards magnet links and `.torrent` files to the running app |
-| `src/tools.rs` | downloads/updates yt-dlp, Deno, ffmpeg |
+| `src/tools.rs` | downloads/updates yt-dlp, Deno, ffmpeg, mp3rgain |
+| `src/blocklist.rs` | torrent block lists: formats, saved copy, update at launch |
 | `src/spotify.rs` | reads title/artist from Spotify links |
 | `src/selfupdate.rs` | automatic app updates |
 | `src/config.rs` | saved settings |

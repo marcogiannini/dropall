@@ -60,7 +60,7 @@ fn make_executable(_: &Path) -> Result<()> {
     Ok(())
 }
 
-fn pct(done: u64, total: Option<u64>) -> String {
+pub(crate) fn pct(done: u64, total: Option<u64>) -> String {
     match total {
         Some(t) if t > 0 => format!("{}%", done * 100 / t),
         _ => format!("{} MB", done / 1_048_576),
@@ -277,6 +277,190 @@ pub fn ensure_ffmpeg(status: &mut dyn FnMut(String)) -> Result<PathBuf> {
     })
 }
 
+// ───────────────────────────── mp3rgain ─────────────────────────────
+
+pub fn mp3rgain_path() -> PathBuf {
+    bin_dir().join(format!("mp3rgain{EXE}"))
+}
+
+/// Nome dell'archivio di mp3rgain per un sistema (`tag` come "v3.17.2").
+fn mp3rgain_asset_for(os: &str, arch: &str, tag: &str) -> Option<String> {
+    let (plat, ext) = match (os, arch) {
+        ("linux", "x86_64") => ("linux-x86_64", "tar.gz"),
+        ("linux", "aarch64") => ("linux-arm64", "tar.gz"),
+        ("macos", _) => ("macos-universal", "tar.gz"),
+        ("windows", "x86_64") => ("windows-x86_64", "zip"),
+        ("windows", "aarch64") => ("windows-arm64", "zip"),
+        _ => return None,
+    };
+    Some(format!("mp3rgain-{tag}-{plat}.{ext}"))
+}
+
+/// La versione installata, ad esempio "3.17.2" (`mp3rgain -v` stampa "mp3rgain version 3.17.2").
+pub fn local_mp3rgain_version() -> Option<String> {
+    let p = mp3rgain_path();
+    if !p.is_file() {
+        return None;
+    }
+    let out = command(&p).arg("-v").output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    parse_mp3rgain_version(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// `mp3rgain -v` stampa più righe; la prima è "mp3rgain version 3.17.2".
+fn parse_mp3rgain_version(text: &str) -> Option<String> {
+    text.lines()
+        .next()?
+        .split_whitespace()
+        .last()
+        .map(|v| v.trim_start_matches('v').to_string())
+        .filter(|v| v.chars().next().is_some_and(|c| c.is_ascii_digit()))
+}
+
+fn latest_mp3rgain_tag() -> Result<String> {
+    let v = net::get_json("https://api.github.com/repos/M-Igashi/mp3rgain/releases/latest")?;
+    v["tag_name"]
+        .as_str()
+        .map(str::to_string)
+        .ok_or_else(|| {
+            anyhow!(tr!(
+                "risposta GitHub senza tag_name",
+                "GitHub reply without tag_name"
+            ))
+        })
+}
+
+/// Primo campo di un file `.sha256` ("hash  nome").
+fn parse_sha256(text: &str) -> Option<String> {
+    let h = text.split_whitespace().next()?.to_ascii_lowercase();
+    (h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit())).then_some(h)
+}
+
+fn sha256_of(path: &Path) -> Result<String> {
+    use sha2::{Digest, Sha256};
+    let mut f = File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = std::io::Read::read(&mut f, &mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok(hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect())
+}
+
+fn extract_tar_gz_binary(path: &Path, name: &str, dest: &Path) -> Result<()> {
+    let file = std::io::BufReader::new(File::open(path)?);
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(file));
+    for entry in archive.entries()? {
+        let mut entry = entry?;
+        let base = entry
+            .path()?
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_string();
+        if base == name {
+            let out = dest.join(name);
+            // si scrive accanto e si sostituisce: un vecchio file in uso non resta a metà
+            let tmp = dest.join(format!("{name}.new"));
+            entry.unpack(&tmp)?;
+            make_executable(&tmp)?;
+            fs::rename(&tmp, &out)?;
+            return Ok(());
+        }
+    }
+    bail!(tr!(
+        "mp3rgain non trovato nell'archivio",
+        "mp3rgain not found in the archive"
+    ))
+}
+
+fn install_mp3rgain(tag: &str, status: &mut dyn FnMut(String)) -> Result<()> {
+    let asset = mp3rgain_asset_for(std::env::consts::OS, std::env::consts::ARCH, tag)
+        .ok_or_else(|| {
+            anyhow!(tr!(
+                "piattaforma non supportata per mp3rgain",
+                "platform not supported for mp3rgain"
+            ))
+        })?;
+    let base = format!("https://github.com/M-Igashi/mp3rgain/releases/download/{tag}/{asset}");
+    let tmp = data_dir().join(&asset);
+    net::download(&base, &tmp, &mut |d, t| {
+        status(tr!(
+            format!("Scarico mp3rgain… {}", pct(d, t)),
+            format!("Downloading mp3rgain… {}", pct(d, t))
+        ))
+    })?;
+    // il checksum pubblicato accanto all'archivio: se non torna, non si installa nulla
+    let expected = net::get_text(&format!("{base}.sha256"))
+        .ok()
+        .and_then(|t| parse_sha256(&t))
+        .ok_or_else(|| {
+            anyhow!(tr!(
+                "checksum di mp3rgain non disponibile",
+                "mp3rgain checksum not available"
+            ))
+        })?;
+    if sha256_of(&tmp)? != expected {
+        let _ = fs::remove_file(&tmp);
+        bail!(tr!(
+            "il checksum di mp3rgain non corrisponde: file scartato",
+            "the mp3rgain checksum does not match: file discarded"
+        ));
+    }
+    let dest = bin_dir();
+    fs::create_dir_all(&dest)?;
+    let name = format!("mp3rgain{EXE}");
+    if asset.ends_with(".zip") {
+        extract_zip(&tmp, &[&name], &dest)?;
+    } else {
+        extract_tar_gz_binary(&tmp, &name, &dest)?;
+    }
+    let _ = fs::remove_file(&tmp);
+    Ok(())
+}
+
+/// Scarica mp3rgain se manca e lo aggiorna se esiste una versione più recente.
+/// Ritorna la versione installata.
+pub fn ensure_mp3rgain(status: &mut dyn FnMut(String)) -> Result<String> {
+    match local_mp3rgain_version() {
+        None => {
+            let tag = latest_mp3rgain_tag()?;
+            install_mp3rgain(&tag, status)
+                .context(tr!("installazione di mp3rgain", "installing mp3rgain"))?;
+        }
+        Some(local) => {
+            status(tr!("Controllo aggiornamenti di mp3rgain…", "Checking for mp3rgain updates…").into());
+            // se il controllo fallisce (offline, limite di richieste) si usa la versione locale
+            if let Ok(tag) = latest_mp3rgain_tag() {
+                if tag.trim_start_matches('v') != local {
+                    status(tr!(
+                        format!("Aggiorno mp3rgain {local} → {tag}…"),
+                        format!("Updating mp3rgain {local} → {tag}…")
+                    ));
+                    install_mp3rgain(&tag, status)
+                        .context(tr!("aggiornamento di mp3rgain", "updating mp3rgain"))?;
+                }
+            }
+        }
+    }
+    local_mp3rgain_version().ok_or_else(|| {
+        anyhow!(tr!(
+            "mp3rgain non si avvia dopo l'installazione",
+            "mp3rgain does not start after installation"
+        ))
+    })
+}
+
 // ─────────────────────────── estrazione archivi ───────────────────────────
 
 fn extract_zip(zip_path: &Path, wanted: &[&str], dest: &Path) -> Result<()> {
@@ -403,5 +587,60 @@ mod tests {
                 & 0o111,
             0o111
         );
+    }
+
+    #[test]
+    fn mp3rgain_asset_names_follow_the_release_page() {
+        let n = |os, arch| mp3rgain_asset_for(os, arch, "v3.17.2");
+        assert_eq!(n("linux", "x86_64").unwrap(), "mp3rgain-v3.17.2-linux-x86_64.tar.gz");
+        assert_eq!(n("linux", "aarch64").unwrap(), "mp3rgain-v3.17.2-linux-arm64.tar.gz");
+        assert_eq!(n("macos", "aarch64").unwrap(), "mp3rgain-v3.17.2-macos-universal.tar.gz");
+        assert_eq!(n("macos", "x86_64").unwrap(), "mp3rgain-v3.17.2-macos-universal.tar.gz");
+        assert_eq!(n("windows", "x86_64").unwrap(), "mp3rgain-v3.17.2-windows-x86_64.zip");
+        assert!(n("freebsd", "x86_64").is_none());
+    }
+
+    #[test]
+    fn sha256_file_is_read_and_checked() {
+        let h = "a".repeat(64);
+        assert_eq!(parse_sha256(&format!("{h}  mp3rgain.zip\n")).unwrap(), h);
+        assert!(parse_sha256("non è un hash").is_none());
+        let d = tmpdir("sha");
+        let f = d.join("x");
+        fs::write(&f, b"abc").unwrap();
+        assert_eq!(
+            sha256_of(&f).unwrap(),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+
+    #[test]
+    fn mp3rgain_is_extracted_from_a_tar_gz() {
+        let d = tmpdir("m3r");
+        let archive = d.join("a.tar.gz");
+        {
+            let enc = flate2::write::GzEncoder::new(File::create(&archive).unwrap(), flate2::Compression::fast());
+            let mut tb = tar::Builder::new(enc);
+            let data = b"BIN";
+            let mut h = tar::Header::new_gnu();
+            h.set_size(data.len() as u64);
+            h.set_mode(0o644);
+            h.set_cksum();
+            tb.append_data(&mut h, "mp3rgain", &data[..]).unwrap();
+            tb.into_inner().unwrap().finish().unwrap();
+        }
+        let out = d.join("out");
+        fs::create_dir_all(&out).unwrap();
+        extract_tar_gz_binary(&archive, "mp3rgain", &out).unwrap();
+        assert_eq!(fs::read(out.join("mp3rgain")).unwrap(), b"BIN");
+        assert!(extract_tar_gz_binary(&archive, "altro", &out).is_err());
+    }
+
+    #[test]
+    fn mp3rgain_version_is_read_from_the_first_line() {
+        let out = "mp3rgain version 3.17.2\nA modern mp3gain replacement written in Rust\n\nEach gain step = 1.5051 dB\n";
+        assert_eq!(parse_mp3rgain_version(out).unwrap(), "3.17.2");
+        assert!(parse_mp3rgain_version("").is_none());
+        assert!(parse_mp3rgain_version("errore\n").is_none());
     }
 }
