@@ -55,6 +55,10 @@ pub struct Config {
     pub blocklist_url: String,
     /// audio MP3 e M4A: porta tutti i brani allo stesso volume senza ricodificarli (mp3rgain)
     pub normalize_audio: bool,
+    /// mp3rgain: livella l'intero download come un album (stesso guadagno per tutti i brani)
+    pub norm_album: bool,
+    /// mp3rgain: abbassa il guadagno se servirebbe a evitare la distorsione (clipping)
+    pub norm_clip: bool,
 }
 
 impl Default for Config {
@@ -79,13 +83,15 @@ impl Default for Config {
             blocklist_enabled: true,
             blocklist_url: String::new(),
             normalize_audio: true,
+            norm_album: false,
+            norm_clip: true,
             dm_connections: 8,
             speed_limit_kbps: 0,
             out_dir,
             video_container: "mp4".into(),
             max_height: 1080,
             audio_format: "mp3".into(),
-            audio_bitrate: 320,
+            audio_bitrate: 192,
             playlist: false,
             embed_meta: true,
             cookies_browser: String::new(),
@@ -116,5 +122,24 @@ impl Config {
                 let _ = std::fs::write(p, s);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_are_a_good_middle_ground() {
+        let c = Config::default();
+        assert_eq!(c.audio_bitrate, 192);
+        assert!(c.normalize_audio && c.norm_clip && !c.norm_album);
+    }
+
+    #[test]
+    fn old_files_keep_their_choices_and_get_the_new_defaults() {
+        let c: Config = serde_json::from_str(r#"{"audio_bitrate":320}"#).unwrap();
+        assert_eq!(c.audio_bitrate, 320);
+        assert!(c.norm_clip);
     }
 }

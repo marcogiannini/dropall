@@ -76,13 +76,42 @@ pub fn message(names: &[String], failed: bool) -> Option<(String, String)> {
 /// Mostra l'avviso senza bloccare l'interfaccia. Se il sistema non lo permette si ignora.
 pub fn show(title: String, body: String) {
     std::thread::spawn(move || {
-        let _ = notify_rust::Notification::new()
-            .appname("Dropall")
-            .summary(&title)
-            .body(&body)
-            .show();
+        let mut n = notify_rust::Notification::new();
+        n.appname("Dropall").summary(&title).body(&body);
+        // senza un'identità propria Windows attribuisce l'avviso a «Windows PowerShell»
+        #[cfg(windows)]
+        n.app_id(APP_ID);
+        let _ = n.show();
     });
 }
+
+/// Identità di Dropall per gli avvisi di Windows.
+#[cfg(windows)]
+const APP_ID: &str = "Dropall.Dropall";
+
+/// Windows mostra nome e icona di un avviso guardando l'identità (AppUserModelID) dell'app:
+/// la si registra per l'utente corrente, senza permessi di amministratore.
+#[cfg(windows)]
+pub fn register_identity() {
+    use std::os::windows::process::CommandExt;
+    let icon = crate::tools::data_dir().join("icon.png");
+    let _ = std::fs::create_dir_all(crate::tools::data_dir());
+    let _ = std::fs::write(&icon, include_bytes!("../assets/icon.png"));
+    let key = format!("HKCU\\Software\\Classes\\AppUserModelId\\{APP_ID}");
+    for (name, value) in [
+        ("DisplayName", "Dropall".to_string()),
+        ("IconUri", icon.to_string_lossy().into_owned()),
+        ("IconBackgroundColor", "FF1B1B1B".to_string()),
+    ] {
+        let _ = std::process::Command::new("reg")
+            .args(["add", &key, "/v", name, "/t", "REG_SZ", "/d", &value, "/f"])
+            .creation_flags(0x0800_0000) // nessuna finestra
+            .status();
+    }
+}
+
+#[cfg(not(windows))]
+pub fn register_identity() {}
 
 #[cfg(test)]
 mod tests {

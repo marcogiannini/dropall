@@ -367,18 +367,26 @@ impl App {
         }
         let mut leftover = String::new();
         if !tor.is_empty() {
-            self.add_torrent_inputs(tor);
+            let dir = self.dl.torrent_dir.clone();
+            self.add_torrent_inputs_in(tor, dir);
         }
         if !files.is_empty() {
             let queues = self.dm.snapshot().queues;
             if !queues.iter().any(|q| q.id == self.dm_ui.queue) {
                 self.dm_ui.queue = queues.first().map(|q| q.id).unwrap_or(1);
             }
-            let n = self.dm.add(
+            // il limite del download conta solo se è diverso da quello generale
+            let own = if self.dl.speed_limit_kbps == self.cfg.speed_limit_kbps {
+                0
+            } else {
+                self.dl.speed_limit_kbps
+            };
+            let n = self.dm.add_limited(
                 &files.join("\n"),
-                &self.cfg.dm_dir,
+                &self.dl.dm_dir,
                 self.dm_ui.queue,
-                self.cfg.dm_connections,
+                self.dl.dm_connections,
+                own,
             );
             if n > 0 {
                 self.dm.start_queue(self.dm_ui.queue);
@@ -392,6 +400,8 @@ impl App {
             self.start_download(ctx);
         }
         self.home.input = leftover;
+        // le opzioni cambiate valevano per questo download: si torna ai predefiniti
+        self.dl = self.cfg.clone();
     }
 
     fn file_options_card(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -408,7 +418,7 @@ impl App {
                             .clicked()
                         {
                             let send = self.sender(ctx);
-                            let start = self.cfg.dm_dir.clone();
+                            let start = self.dl.dm_dir.clone();
                             thread::spawn(move || {
                                 if let Some(p) = rfd::FileDialog::new()
                                     .set_title(tr!(
@@ -422,17 +432,17 @@ impl App {
                                 }
                             });
                         }
-                        ui.add(egui::Label::new(self.cfg.dm_dir.to_string_lossy()).truncate());
+                        ui.add(egui::Label::new(self.dl.dm_dir.to_string_lossy()).truncate());
                     });
                     ui.end_row();
                     ui.label(tr!("Connessioni", "Connections"));
                     ui.horizontal(|ui| {
                         egui::ComboBox::from_id_salt("home_conns")
-                            .selected_text(self.cfg.dm_connections.to_string())
+                            .selected_text(self.dl.dm_connections.to_string())
                             .show_ui(ui, |ui| {
                                 for c in CONNECTIONS {
                                     ui.selectable_value(
-                                        &mut self.cfg.dm_connections,
+                                        &mut self.dl.dm_connections,
                                         c,
                                         c.to_string(),
                                     );
@@ -449,6 +459,15 @@ impl App {
                     });
                     ui.end_row();
                 });
+            super::speed_row(
+                ui,
+                &mut self.dl.speed_limit_kbps,
+                tr!(
+                    "Limita la velocità di questo download a",
+                    "Limit this download's speed to"
+                ),
+            );
+            self.defaults_hint(ui);
         });
     }
 
@@ -462,7 +481,7 @@ impl App {
                     .clicked()
                 {
                     let send = self.sender(ctx);
-                    let start = self.cfg.torrent_dir.clone();
+                    let start = self.dl.torrent_dir.clone();
                     thread::spawn(move || {
                         if let Some(p) = rfd::FileDialog::new()
                             .set_title(tr!(
@@ -476,8 +495,9 @@ impl App {
                         }
                     });
                 }
-                ui.add(egui::Label::new(self.cfg.torrent_dir.to_string_lossy()).truncate());
+                ui.add(egui::Label::new(self.dl.torrent_dir.to_string_lossy()).truncate());
             });
+            self.defaults_hint(ui);
         });
     }
 

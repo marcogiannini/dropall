@@ -113,8 +113,8 @@ impl App {
             }
             ui.label(
                 RichText::new(tr!(
-                    "Vale per tutti i download di Dropall, video e musica compresi, così gli altri possono usare la rete. Per i video già avviati vale dal prossimo.",
-                    "Applies to all Dropall downloads, including video and music, so others can use the network. For videos already started it applies from the next one."
+                    "Vale per tutti i download di Dropall, video e musica compresi, così gli altri possono usare la rete. Per ogni download puoi scegliere un limite diverso quando lo avvii.",
+                    "Applies to all Dropall downloads, including video and music, so others can use the network. You can pick a different limit for each download when you start it."
                 ))
                 .small()
                 .color(ui.visuals().weak_text_color()),

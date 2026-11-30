@@ -167,6 +167,10 @@ pub fn run(
                         format!("Playlist «{title}»: salvo i file nella cartella «{folder}»"),
                         format!("Playlist “{title}”: saving the files in the folder “{folder}”")
                     )));
+                    emit(Event::JobLabel {
+                        id: job.id,
+                        label: tr!(format!("Playlist «{title}»"), format!("Playlist “{title}”")),
+                    });
                     job.subdir = Some(folder);
                 }
             }
@@ -179,6 +183,13 @@ pub fn run(
         });
     }
     emit(Event::Finished);
+}
+
+/// Link che indica una playlist e non un video (`/playlist?list=…`, album di YouTube Music):
+/// si scarica sempre per intero, anche con la casella «intera playlist» spenta.
+fn is_playlist_link(url: &str) -> bool {
+    let u = url.trim().to_lowercase();
+    u.contains("/playlist?") && u.contains("list=")
 }
 
 /// Link a un singolo video di YouTube, senza playlist: inutile cercare il titolo di una playlist.
@@ -218,7 +229,7 @@ fn probe_playlist_title(
     );
     // stessa scelta del download vero: con "--no-playlist" un link video+lista è un solo video
     a.push(
-        if cfg.playlist {
+        if cfg.playlist || is_playlist_link(&job.target) {
             "--yes-playlist"
         } else {
             "--no-playlist"
@@ -319,7 +330,7 @@ fn build_args(job: &Job, cfg: &Config, tools: &Toolset) -> Vec<String> {
         None => "%(playlist_index&{} - |)s%(title).150B.%(ext)s".into(),
     });
 
-    if cfg.playlist && job.out_name.is_none() {
+    if (cfg.playlist || is_playlist_link(&job.target)) && job.out_name.is_none() {
         add(&mut a, &["--yes-playlist"]);
     } else {
         add(&mut a, &["--no-playlist"]);
@@ -458,16 +469,20 @@ fn normalizable(path: &str) -> bool {
 }
 
 /// Argomenti di mp3rgain: guadagno per brano (ReplayGain), con limite per evitare distorsioni.
-fn normalize_args(files: &[String]) -> Vec<String> {
-    let mut a: Vec<String> = ["-r", "-k", "-q"].iter().map(|s| s.to_string()).collect();
+fn normalize_args(files: &[String], album: bool, clip_guard: bool) -> Vec<String> {
+    let mut a: Vec<String> = vec![if album { "-a" } else { "-r" }.to_string()];
+    if clip_guard {
+        a.push("-k".to_string());
+    }
+    a.push("-q".to_string());
     a.extend(files.iter().cloned());
     a
 }
 
 /// Porta i file allo stesso volume. Un errore non rovina il download: va solo nel registro.
-fn normalize(bin: &std::path::Path, files: &[String], emit: &Emit) -> bool {
+fn normalize(bin: &std::path::Path, files: &[String], cfg: &Config, emit: &Emit) -> bool {
     match tools::command(bin)
-        .args(normalize_args(files))
+        .args(normalize_args(files, cfg.norm_album, cfg.norm_clip))
         .stdin(Stdio::null())
         .output()
     {
@@ -639,7 +654,7 @@ fn run_job(
                     pct: 0.99,
                     detail: tr!("normalizzo il volume…", "levelling the volume…").into(),
                 });
-                leveled = normalize(bin, &list, emit);
+                leveled = normalize(bin, &list, cfg, emit);
             }
         }
     }
@@ -1011,7 +1026,23 @@ mod tests {
         assert!(!normalizable("/m/a.flac"));
         assert!(!normalizable("/m/a.opus"));
         assert!(!normalizable("/m/a.mp4"));
-        let a = normalize_args(&["/m/a.mp3".to_string()]);
+        let a = normalize_args(&["/m/a.mp3".to_string()], false, true);
         assert_eq!(a, vec!["-r", "-k", "-q", "/m/a.mp3"]);
+        let b = normalize_args(&["/m/a.mp3".to_string()], true, false);
+        assert_eq!(b, vec!["-a", "-q", "/m/a.mp3"]);
+    }
+
+    #[test]
+    fn playlist_links_are_told_from_videos() {
+        assert!(is_playlist_link(
+            "https://www.youtube.com/playlist?list=PL123"
+        ));
+        assert!(is_playlist_link(
+            "https://music.youtube.com/playlist?list=OLAK5"
+        ));
+        assert!(!is_playlist_link(
+            "https://www.youtube.com/watch?v=a&list=PL123"
+        ));
+        assert!(!is_playlist_link("https://youtu.be/abc"));
     }
 }

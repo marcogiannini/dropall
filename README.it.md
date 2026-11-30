@@ -22,7 +22,7 @@ Funziona su **Windows, Linux e macOS**, è piccolo e leggero (l'AppImage per Lin
   <tr>
     <td><img src="docs/screenshots/it-home.png" alt="Un'unica lista con tutti i download" width="100%"></td>
     <td><img src="docs/screenshots/it-link.png" alt="Incollando un link compaiono solo le opzioni utili" width="100%"></td>
-    <td><img src="docs/screenshots/it-settings.png" alt="Opzioni dei torrent e lista di blocco" width="100%"></td>
+    <td><img src="docs/screenshots/it-settings.png" alt="Impostazioni: cartelle e formati predefiniti" width="100%"></td>
   </tr>
   <tr>
     <td align="center"><sub>Tutto in un'unica lista</sub></td>
@@ -33,6 +33,10 @@ Funziona su **Windows, Linux e macOS**, è piccolo e leggero (l'AppImage per Lin
 
 ## Novità
 
+- **Più playlist insieme.** Incolla quanti link di playlist vuoi: ognuna viene scaricata per intero, una dopo l'altra, in una cartella col nome della playlist, e nella sua riga compare il nome della playlist. Un link che indica una playlist (non un singolo video) si scarica intero anche con la casella *Scarica l'intera playlist* spenta.
+- **Arancio e nero.** Il tema scuro è ora nero e grafite con accenti arancioni, al posto del verde petrolio.
+- **Gli avvisi dicono Dropall.** Su Windows il messaggio che compare a fine download mostra il nome e l'icona di Dropall invece di «Windows PowerShell».
+- **Predefiniti nelle Impostazioni, modifiche per singolo download.** Nelle *Impostazioni* trovi ora le cartelle predefinite (video e musica, file, torrent), il formato di video e audio, il bitrate (192 kbps di serie, un buon valore medio), la normalizzazione del volume con mp3rgain (guadagno per brano con protezione dalla distorsione, modalità album facoltativa) e il limite di velocità. Nella schermata *Scarica* ogni download parte da quei valori e puoi cambiare cartella, formato, bitrate, opzioni di mp3rgain e limite di velocità solo per quel download. Il limite per singolo download vale per video, musica e file, non per i torrent. Chi aveva già scelto un bitrate lo conserva.
 - **Un nuovo aspetto, con una barra laterale.** Dropall ha ora una barra laterale con *Scarica*, *Code*, *Torrent* e *Impostazioni*, un tema scuro più sobrio verde-petrolio e arancione, e una tabella per i download: una riga per ciascuno con nome, tipo, dimensione, velocità e stato, una sottile linea arancione per l'avanzamento e un menu **Altro** per pausa, spostamento, apertura della cartella e rimozione. Le code dei file e le opzioni dei torrent non sono più nascoste nelle impostazioni.
 - **Liste di blocco per i torrent.** Dropall può rifiutare le connessioni dagli indirizzi di una lista di blocco in stile PeerGuardian (organizzazioni anti-P2P, spam, malware e fonti di attacchi). Una lista pubblica, aggiornata ogni giorno, viene caricata all'apertura e riscaricata da Internet a ogni avvio; se sei offline usa l'ultima copia salvata. Nelle opzioni dei torrent puoi scegliere una lista tua (un indirizzo o un file in formato `.p2p`, `ipfilter.dat` di eMule o semplici IP, anche `.gz` o `.zip`) oppure spegnerla.
 - **Lo stesso volume per tutta la musica.** Quando scarichi audio in MP3 o M4A, Dropall può portare tutti i brani allo stesso volume con [mp3rgain](https://github.com/M-Igashi/mp3rgain), senza ricodificarli e quindi senza perdere qualità. mp3rgain si scarica e si aggiorna da solo a ogni avvio, come yt-dlp. Si disattiva accanto al formato audio.

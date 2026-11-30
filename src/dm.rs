@@ -55,6 +55,9 @@ pub struct Item {
     pub dir: PathBuf,
     pub queue: u64,
     pub conns: u8,
+    /// limite di velocità solo per questo download, in KB/s (0 = nessuno oltre a quello generale)
+    #[serde(default)]
+    pub limit_kbps: u32,
     pub state: State,
     pub error: String,
     pub total: Option<u64>,
@@ -374,7 +377,20 @@ impl Manager {
     }
 
     /// Aggiunge uno o più link (uno per riga). Restituisce quanti ne ha accettati.
+    #[cfg(test)]
     pub fn add(&self, urls: &str, dir: &Path, queue: u64, conns: u8) -> usize {
+        self.add_limited(urls, dir, queue, conns, 0)
+    }
+
+    /// Come `add`, con un limite di velocità solo per questi download (0 = nessuno).
+    pub fn add_limited(
+        &self,
+        urls: &str,
+        dir: &Path,
+        queue: u64,
+        conns: u8,
+        limit_kbps: u32,
+    ) -> usize {
         let mut added = 0;
         let mut st = self.0.lock();
         let queue = if st.queues.iter().any(|q| q.id == queue) {
@@ -396,6 +412,7 @@ impl Manager {
                 dir: dir.to_path_buf(),
                 queue,
                 conns: conns.clamp(1, MAX_CONNECTIONS),
+                limit_kbps,
                 state: State::Queued,
                 error: String::new(),
                 total: None,
@@ -883,6 +900,8 @@ pub fn plan_segments(total: u64, conns: u8) -> Vec<Seg> {
 fn download_item(sh: &Arc<Shared>, mut item: Item, run: &Arc<Run>) -> Result<Outcome> {
     let agent = make_agent();
     let id = item.id;
+    let own = Limiter::new();
+    own.set_kbps(item.limit_kbps);
 
     if !item.probed {
         let p = probe(&agent, &item.url)?;
@@ -947,6 +966,7 @@ fn download_item(sh: &Arc<Shared>, mut item: Item, run: &Arc<Run>) -> Result<Out
             file: &file,
             run,
             limiter: &sh.limiter,
+            own: &own,
         };
         thread::scope(|s| {
             for _ in 0..n_workers {
@@ -970,6 +990,7 @@ fn download_item(sh: &Arc<Shared>, mut item: Item, run: &Arc<Run>) -> Result<Out
             file: &file,
             run,
             limiter: &sh.limiter,
+            own: &own,
         };
         let active = AtomicUsize::new(1);
         thread::scope(|s| {
@@ -1076,6 +1097,25 @@ struct Ctx<'a> {
     file: &'a File,
     run: &'a Run,
     limiter: &'a Limiter,
+    /// limite solo di questo download
+    own: &'a Limiter,
+}
+
+impl Ctx<'_> {
+    fn throttle(&self, n: u64) {
+        let stop = || self.run.should_stop();
+        self.limiter.take(n, &stop);
+        self.own.take(n, &stop);
+    }
+
+    /// il tetto più basso tra quello generale e quello del download (0 = nessuno)
+    fn cap_bps(&self) -> u64 {
+        let (a, b) = (self.limiter.bytes_per_sec(), self.own.bytes_per_sec());
+        match (a, b) {
+            (0, x) | (x, 0) => x,
+            (a, b) => a.min(b),
+        }
+    }
 }
 
 enum FetchErr {
@@ -1142,7 +1182,7 @@ fn fetch_range(ctx: &Ctx, seg: &SegRt) -> std::result::Result<(), FetchErr> {
     // richieste a finestre di al massimo 16 MiB: un blocco bloccato non resta appeso per sempre
     let window_end = seg.end.min(pos + 16 * 1024 * 1024 - 1);
     let wanted = window_end - pos + 1;
-    let bps = ctx.limiter.bytes_per_sec().max(1);
+    let bps = ctx.cap_bps().max(1);
     let secs = (wanted / bps * 2).max(300);
     let resp = ctx
         .agent
@@ -1203,7 +1243,7 @@ fn fetch_range(ctx: &Ctx, seg: &SegRt) -> std::result::Result<(), FetchErr> {
         if n == 0 {
             break;
         }
-        ctx.limiter.take(n as u64, &|| ctx.run.should_stop());
+        ctx.throttle(n as u64);
         write_all_at(ctx.file, &buf[..n], pos).map_err(|e| FetchErr::Fatal(e.into()))?;
         pos += n as u64;
         seg.pos.store(pos, Ordering::Relaxed);
@@ -1232,7 +1272,7 @@ fn stream_worker(ctx: &Ctx) -> Result<()> {
         if n == 0 {
             return Ok(());
         }
-        ctx.limiter.take(n as u64, &|| ctx.run.should_stop());
+        ctx.throttle(n as u64);
         write_all_at(ctx.file, &buf[..n], pos)?;
         pos += n as u64;
         ctx.run.stream_pos.store(pos, Ordering::Relaxed);

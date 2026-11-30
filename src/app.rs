@@ -34,14 +34,14 @@ const OK: Color32 = Color32::from_rgb(64, 185, 120);
 const ERR: Color32 = Color32::from_rgb(235, 87, 87);
 const WARN: Color32 = Color32::from_rgb(240, 205, 70);
 /// Sfondo delle schede (riquadri) sopra il fondo scuro.
-const CARD_BG: Color32 = Color32::from_rgb(19, 37, 41);
+const CARD_BG: Color32 = Color32::from_rgb(26, 26, 26);
 /// sfondo della barra laterale e delle tabelle
-const SIDE_BG: Color32 = Color32::from_rgb(15, 30, 33);
+const SIDE_BG: Color32 = Color32::from_rgb(18, 18, 18);
 /// linee sottili tra righe e riquadri
-const LINE: Color32 = Color32::from_rgb(33, 57, 61);
+const LINE: Color32 = Color32::from_rgb(46, 46, 46);
 /// Pulsante principale non attivo: grigio scuro con testo leggibile (oltre 4,5:1).
-const DISABLED_FILL: Color32 = Color32::from_rgb(30, 52, 57);
-const DISABLED_TEXT: Color32 = Color32::from_rgb(150, 172, 172);
+const DISABLED_FILL: Color32 = Color32::from_rgb(38, 38, 38);
+const DISABLED_TEXT: Color32 = Color32::from_rgb(158, 158, 158);
 
 const VIDEO_FORMATS: [(&str, &str); 3] = [("mp4", "MP4"), ("mkv", "MKV"), ("webm", "WebM")];
 const HEIGHTS: [(u32, &str); 7] = [
@@ -93,6 +93,8 @@ enum Msg {
     Folder(PathBuf),
     DmFolder(PathBuf),
     TorFolder(PathBuf),
+    /// cartella predefinita: 0 video e musica, 1 file, 2 torrent
+    DefFolder(u8, PathBuf),
     TorFiles(Vec<PathBuf>),
     Dl(Event),
 }
@@ -204,6 +206,10 @@ pub(crate) fn edit_menu(resp: &egui::Response, text: &mut String) {
 
 pub struct App {
     cfg: Config,
+    /// opzioni del prossimo download: partono da `cfg` e valgono una volta sola
+    dl: Config,
+    /// impostazioni come testo, per accorgersi di una modifica e salvarla
+    cfg_sig: String,
     home: home::HomeUi,
     dm: dm::Manager,
     dm_ui: dm_tab::DmUi,
@@ -304,6 +310,8 @@ impl App {
             terms_check: false,
             held_torrents: Vec::new(),
             tray_failed: false,
+            dl: cfg.clone(),
+            cfg_sig: serde_json::to_string(&cfg).unwrap_or_default(),
             cfg,
             input: String::new(),
             tx,
@@ -470,14 +478,13 @@ impl App {
         if inputs.is_empty() {
             return;
         }
-        if let Err(e) = std::fs::create_dir_all(&self.cfg.out_dir) {
+        if let Err(e) = std::fs::create_dir_all(&self.dl.out_dir) {
             self.log.push(tr!(
                 format!("Impossibile creare la cartella: {e}"),
                 format!("Could not create the folder: {e}")
             ));
             return;
         }
-        self.cfg.save();
         self.jobs.clear();
         self.running = true;
         self.cancel.store(false, Ordering::Relaxed);
@@ -490,13 +497,13 @@ impl App {
         };
         let send = self.sender(ctx);
         let emit: Emit = Arc::new(move |e| send(Msg::Dl(e)));
-        let (cfg, cancel, base) = (self.cfg.clone(), self.cancel.clone(), self.next_id);
+        let (cfg, cancel, base) = (self.dl.clone(), self.cancel.clone(), self.next_id);
         thread::spawn(move || downloader::run(inputs, cfg, toolset, base, emit, cancel));
     }
 
     fn pick_folder(&self, ctx: &egui::Context) {
         let send = self.sender(ctx);
-        let start = self.cfg.out_dir.clone();
+        let start = self.dl.out_dir.clone();
         thread::spawn(move || {
             if let Some(p) = rfd::FileDialog::new()
                 .set_title(tr!(
@@ -586,9 +593,14 @@ impl App {
                 )
             }
             Msg::UpdateDone(Err(e)) => self.update = UpdateUi::Failed(e),
-            Msg::Folder(p) => self.cfg.out_dir = p,
-            Msg::DmFolder(p) => self.cfg.dm_dir = p,
-            Msg::TorFolder(p) => self.cfg.torrent_dir = p,
+            Msg::Folder(p) => self.dl.out_dir = p,
+            Msg::DmFolder(p) => self.dl.dm_dir = p,
+            Msg::TorFolder(p) => self.dl.torrent_dir = p,
+            Msg::DefFolder(which, p) => match which {
+                0 => self.cfg.out_dir = p,
+                1 => self.cfg.dm_dir = p,
+                _ => self.cfg.torrent_dir = p,
+            },
             Msg::TorFiles(files) => self.add_torrent_inputs(
                 files
                     .iter()
@@ -668,6 +680,13 @@ impl eframe::App for App {
             self.cfg.tray,
             self.cfg.notify_done,
         );
+        // ogni modifica alle impostazioni si salva subito e diventa il punto di partenza dei prossimi download
+        let sig = serde_json::to_string(&self.cfg).unwrap_or_default();
+        if sig != self.cfg_sig {
+            self.cfg_sig = sig;
+            self.cfg.save();
+            self.dl = self.cfg.clone();
+        }
         if now != self.dm_saved {
             if now.2 != self.dm_saved.2 {
                 self.hub.set_limits(now.2, now.5);
@@ -723,6 +742,195 @@ impl eframe::App for App {
 }
 
 // ───────────────────────────── sezioni UI ─────────────────────────────
+
+/// Formato, qualità e volume di video e musica: gli stessi controlli servono alle Impostazioni
+/// (valori predefiniti) e alla schermata Scarica (solo per quel download).
+fn media_options(ui: &mut egui::Ui, cfg: &mut Config, salt: &str) {
+    ui.horizontal(|ui| {
+        for (mode, label) in [
+            (Mode::Video, "  Video  "),
+            (Mode::Audio, tr!("  Audio (musica)  ", "  Audio (music)  ")),
+        ] {
+            let selected = cfg.mode == mode;
+            let text = RichText::new(label).size(16.0).color(if selected {
+                ON_ACCENT
+            } else {
+                ui.visuals().text_color()
+            });
+            if accent_toggle(ui, selected, text).clicked() {
+                cfg.mode = mode;
+            }
+        }
+    });
+    ui.add_space(6.0);
+
+    egui::Grid::new((salt, "opts"))
+        .num_columns(2)
+        .spacing([14.0, 8.0])
+        .show(ui, |ui| {
+            match cfg.mode {
+                Mode::Video => {
+                    ui.label(tr!("Formato", "Format"));
+                    egui::ComboBox::from_id_salt((salt, "vf"))
+                        .selected_text(label_of(&VIDEO_FORMATS, &cfg.video_container))
+                        .show_ui(ui, |ui| {
+                            for (v, l) in VIDEO_FORMATS {
+                                ui.selectable_value(
+                                    &mut cfg.video_container,
+                                    v.to_string(),
+                                    loc(l),
+                                );
+                            }
+                        });
+                    ui.end_row();
+                    ui.label(tr!("Qualità massima", "Maximum quality"));
+                    egui::ComboBox::from_id_salt((salt, "vh"))
+                        .selected_text(
+                            HEIGHTS
+                                .iter()
+                                .find(|h| h.0 == cfg.max_height)
+                                .map(|h| loc(h.1))
+                                .unwrap_or(tr!("Migliore disponibile", "Best available")),
+                        )
+                        .show_ui(ui, |ui| {
+                            for (v, l) in HEIGHTS {
+                                ui.selectable_value(&mut cfg.max_height, v, loc(l));
+                            }
+                        });
+                    ui.end_row();
+                }
+                Mode::Audio => {
+                    ui.label(tr!("Formato", "Format"));
+                    egui::ComboBox::from_id_salt((salt, "af"))
+                        .selected_text(label_of(&AUDIO_FORMATS, &cfg.audio_format))
+                        .show_ui(ui, |ui| {
+                            for (v, l) in AUDIO_FORMATS {
+                                ui.selectable_value(
+                                    &mut cfg.audio_format,
+                                    v.to_string(),
+                                    loc(l),
+                                );
+                            }
+                        });
+                    ui.end_row();
+                    ui.label("Bitrate");
+                    let lossless = matches!(cfg.audio_format.as_str(), "flac" | "wav");
+                    ui.add_enabled_ui(!lossless, |ui| {
+                        egui::ComboBox::from_id_salt((salt, "ab"))
+                            .selected_text(if lossless {
+                                "—".to_string()
+                            } else {
+                                format!("{} kbps", cfg.audio_bitrate)
+                            })
+                            .show_ui(ui, |ui| {
+                                for b in BITRATES {
+                                    ui.selectable_value(
+                                        &mut cfg.audio_bitrate,
+                                        b,
+                                        format!("{b} kbps"),
+                                    );
+                                }
+                            });
+                    });
+                    ui.end_row();
+                    ui.label(tr!("Volume", "Volume"));
+                    let can = matches!(cfg.audio_format.as_str(), "mp3" | "m4a");
+                    ui.add_enabled_ui(can, |ui| {
+                        ui.checkbox(
+                            &mut cfg.normalize_audio,
+                            tr!(
+                                "Porta tutti i brani allo stesso volume",
+                                "Level all tracks to the same volume"
+                            ),
+                        )
+                        .on_hover_text(tr!(
+                            "Con mp3rgain, senza ricodificare: funziona con MP3 e M4A.",
+                            "With mp3rgain, without re-encoding: works with MP3 and M4A."
+                        ));
+                    });
+                    ui.end_row();
+                    ui.label("mp3rgain");
+                    ui.add_enabled_ui(can && cfg.normalize_audio, |ui| {
+                        ui.vertical(|ui| {
+                            ui.checkbox(
+                                &mut cfg.norm_album,
+                                tr!(
+                                    "Livella l'intero download come un album (stesso guadagno per tutti i brani)",
+                                    "Level the whole download as an album (same gain for every track)"
+                                ),
+                            );
+                            ui.checkbox(
+                                &mut cfg.norm_clip,
+                                tr!(
+                                    "Evita la distorsione (riduce il guadagno se serve)",
+                                    "Avoid clipping (lowers the gain if needed)"
+                                ),
+                            );
+                        });
+                    });
+                    ui.end_row();
+                }
+            }
+        });
+
+    ui.add_space(4.0);
+    ui.checkbox(
+        &mut cfg.playlist,
+        tr!(
+            "Scarica l'intera playlist (se il link è una playlist)",
+            "Download the whole playlist (if the link is a playlist)"
+        ),
+    );
+    ui.checkbox(
+        &mut cfg.embed_meta,
+        tr!(
+            "Incorpora copertina e metadati",
+            "Embed cover art and metadata"
+        ),
+    );
+    if cfg.mode == Mode::Video {
+        ui.label(
+            RichText::new(tr!(
+                "I link Spotify vengono sempre scaricati come audio.",
+                "Spotify links are always downloaded as audio."
+            ))
+            .small()
+            .color(ui.visuals().weak_text_color()),
+        );
+    }
+}
+
+/// Limite di velocità: casella e valore in KB/s (0 = nessun limite).
+fn speed_row(ui: &mut egui::Ui, kbps: &mut u32, label: &str) {
+    let mut on = *kbps > 0;
+    ui.horizontal_wrapped(|ui| {
+        if ui.checkbox(&mut on, label).changed() {
+            *kbps = if on { 1024 } else { 0 };
+        }
+        ui.add_enabled_ui(on, |ui| {
+            let mut v = if *kbps > 0 { *kbps } else { 1024 };
+            let r = ui.add(
+                egui::DragValue::new(&mut v)
+                    .range(1..=10_000_000)
+                    .speed(16)
+                    .suffix(" KB/s"),
+            );
+            r.widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::Role::SpinButton,
+                    true,
+                    tr!(
+                        "Limite di velocità in KB al secondo",
+                        "Speed limit in KB per second"
+                    ),
+                )
+            });
+            if on {
+                *kbps = v;
+            }
+        });
+    });
+}
 
 fn card<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     egui::Frame::group(ui.style())
@@ -879,6 +1087,7 @@ impl App {
         }
     }
 
+    /// Opzioni di questo download: partono dai predefiniti (Impostazioni) e valgono una volta sola.
     fn options_card(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         card(ui, |ui| {
             ui.label(
@@ -888,198 +1097,198 @@ impl App {
                 ))
                 .strong(),
             );
+            media_options(ui, &mut self.dl, "dl");
             ui.horizontal(|ui| {
-                for (mode, label) in [
-                    (Mode::Video, "  Video  "),
-                    (Mode::Audio, tr!("  Audio (musica)  ", "  Audio (music)  ")),
-                ] {
-                    let selected = self.cfg.mode == mode;
-                    let text = RichText::new(label).size(16.0).color(if selected {
-                        ON_ACCENT
-                    } else {
-                        ui.visuals().text_color()
-                    });
-                    if accent_toggle(ui, selected, text).clicked() {
-                        self.cfg.mode = mode;
-                    }
+                ui.label(tr!("Salva in", "Save to"));
+                if ui.button(tr!("Sfoglia…", "Browse…")).clicked() {
+                    self.pick_folder(ctx);
                 }
+                ui.add(egui::Label::new(self.dl.out_dir.to_string_lossy()).truncate());
             });
-            ui.add_space(6.0);
+            speed_row(
+                ui,
+                &mut self.dl.speed_limit_kbps,
+                tr!(
+                    "Limita la velocità di questo download a",
+                    "Limit this download's speed to"
+                ),
+            );
+            self.defaults_hint(ui);
+        });
+    }
 
-            egui::Grid::new("opts")
+    /// Promemoria sotto le opzioni di ogni download.
+    pub(super) fn defaults_hint(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(
+                RichText::new(tr!(
+                    "Valgono solo per questo download. I valori predefiniti sono nelle",
+                    "These apply to this download only. The defaults are in"
+                ))
+                .small()
+                .color(ui.visuals().weak_text_color()),
+            );
+            if ui.small_button(tr!("Impostazioni", "Settings")).clicked() {
+                self.home.page = home::Page::Settings;
+            }
+        });
+    }
+
+    /// Impostazioni: valori predefiniti per video e musica.
+    pub(super) fn media_defaults_card(&mut self, ui: &mut egui::Ui) {
+        card(ui, |ui| {
+            ui.label(
+                RichText::new(tr!(
+                    "Video e musica: valori predefiniti",
+                    "Video and music: defaults"
+                ))
+                .strong(),
+            );
+            media_options(ui, &mut self.cfg, "def");
+            ui.label(
+                RichText::new(tr!(
+                    "Ogni download parte da questi valori; nella schermata Scarica puoi cambiarli solo per quel download.",
+                    "Every download starts from these values; on the Download screen you can change them for that download only."
+                ))
+                .small()
+                .color(ui.visuals().weak_text_color()),
+            );
+        });
+    }
+
+    /// Impostazioni: cartelle predefinite.
+    pub(super) fn folders_card(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        card(ui, |ui| {
+            ui.label(RichText::new(tr!("Cartelle predefinite", "Default folders")).strong());
+            let rows: [(&str, std::path::PathBuf, u8); 3] = [
+                (
+                    tr!("Video e musica", "Video and music"),
+                    self.cfg.out_dir.clone(),
+                    0,
+                ),
+                (tr!("File", "Files"), self.cfg.dm_dir.clone(), 1),
+                (tr!("Torrent", "Torrents"), self.cfg.torrent_dir.clone(), 2),
+            ];
+            egui::Grid::new("def_folders")
                 .num_columns(2)
                 .spacing([14.0, 8.0])
                 .show(ui, |ui| {
-                    match self.cfg.mode {
-                        Mode::Video => {
-                            ui.label(tr!("Formato", "Format"));
-                            egui::ComboBox::from_id_salt("vf")
-                                .selected_text(label_of(&VIDEO_FORMATS, &self.cfg.video_container))
-                                .show_ui(ui, |ui| {
-                                    for (v, l) in VIDEO_FORMATS {
-                                        ui.selectable_value(
-                                            &mut self.cfg.video_container,
-                                            v.to_string(),
-                                            loc(l),
-                                        );
+                    for (label, dir, which) in rows {
+                        ui.label(label);
+                        ui.horizontal(|ui| {
+                            if ui
+                                .button(tr!("Cambia cartella…", "Change folder…"))
+                                .clicked()
+                            {
+                                let send = self.sender(ctx);
+                                let start = dir.clone();
+                                thread::spawn(move || {
+                                    if let Some(p) = rfd::FileDialog::new()
+                                        .set_title(tr!(
+                                            "Scegli la cartella predefinita",
+                                            "Choose the default folder"
+                                        ))
+                                        .set_directory(start)
+                                        .pick_folder()
+                                    {
+                                        send(Msg::DefFolder(which, p));
                                     }
                                 });
-                            ui.end_row();
-                            ui.label(tr!("Qualità massima", "Maximum quality"));
-                            egui::ComboBox::from_id_salt("vh")
-                                .selected_text(
-                                    HEIGHTS
-                                        .iter()
-                                        .find(|h| h.0 == self.cfg.max_height)
-                                        .map(|h| loc(h.1))
-                                        .unwrap_or(tr!("Migliore disponibile", "Best available")),
-                                )
-                                .show_ui(ui, |ui| {
-                                    for (v, l) in HEIGHTS {
-                                        ui.selectable_value(&mut self.cfg.max_height, v, loc(l));
-                                    }
-                                });
-                            ui.end_row();
-                        }
-                        Mode::Audio => {
-                            ui.label(tr!("Formato", "Format"));
-                            egui::ComboBox::from_id_salt("af")
-                                .selected_text(label_of(&AUDIO_FORMATS, &self.cfg.audio_format))
-                                .show_ui(ui, |ui| {
-                                    for (v, l) in AUDIO_FORMATS {
-                                        ui.selectable_value(
-                                            &mut self.cfg.audio_format,
-                                            v.to_string(),
-                                            loc(l),
-                                        );
-                                    }
-                                });
-                            ui.end_row();
-                            ui.label("Bitrate");
-                            let lossless = matches!(self.cfg.audio_format.as_str(), "flac" | "wav");
-                            ui.add_enabled_ui(!lossless, |ui| {
-                                egui::ComboBox::from_id_salt("ab")
-                                    .selected_text(if lossless {
-                                        "—".to_string()
-                                    } else {
-                                        format!("{} kbps", self.cfg.audio_bitrate)
-                                    })
-                                    .show_ui(ui, |ui| {
-                                        for b in BITRATES {
-                                            ui.selectable_value(
-                                                &mut self.cfg.audio_bitrate,
-                                                b,
-                                                format!("{b} kbps"),
-                                            );
-                                        }
-                                    });
-                            });
-                            ui.end_row();
-                            ui.label(tr!("Volume", "Volume"));
-                            let can = matches!(self.cfg.audio_format.as_str(), "mp3" | "m4a");
-                            ui.add_enabled_ui(can, |ui| {
-                                ui.checkbox(
-                                    &mut self.cfg.normalize_audio,
-                                    tr!(
-                                        "Porta tutti i brani allo stesso volume",
-                                        "Level all tracks to the same volume"
-                                    ),
-                                )
-                                .on_hover_text(tr!(
-                                    "Con mp3rgain, senza ricodificare: funziona con MP3 e M4A.",
-                                    "With mp3rgain, without re-encoding: works with MP3 and M4A."
-                                ));
-                            });
-                            ui.end_row();
-                        }
+                            }
+                            ui.add(egui::Label::new(dir.to_string_lossy()).truncate());
+                        });
+                        ui.end_row();
                     }
-                    ui.label(tr!("Salva in", "Save to"));
-                    ui.horizontal(|ui| {
-                        if ui.button(tr!("Sfoglia…", "Browse…")).clicked() {
-                            self.pick_folder(ctx);
+                });
+        });
+    }
+
+    /// Impostazioni: cookie, dimensione del testo e aggiornamenti.
+    pub(super) fn general_card(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        card(ui, |ui| {
+            ui.label(RichText::new(tr!("Generali", "General")).strong());
+            ui.horizontal(|ui| {
+                ui.label(tr!("Usa i cookie del browser", "Use browser cookies"));
+                egui::ComboBox::from_id_salt("ck")
+                    .selected_text(label_of(&BROWSERS, &self.cfg.cookies_browser))
+                    .show_ui(ui, |ui| {
+                        for (v, l) in BROWSERS {
+                            ui.selectable_value(
+                                &mut self.cfg.cookies_browser,
+                                v.to_string(),
+                                loc(l),
+                            );
                         }
-                        ui.add(egui::Label::new(self.cfg.out_dir.to_string_lossy()).truncate());
                     });
-                    ui.end_row();
-                });
-
-            ui.add_space(4.0);
-            ui.checkbox(
-                &mut self.cfg.playlist,
-                tr!(
-                    "Scarica l'intera playlist (se il link è una playlist)",
-                    "Download the whole playlist (if the link is a playlist)"
-                ),
-            );
-            ui.checkbox(
-                &mut self.cfg.embed_meta,
-                tr!(
-                    "Incorpora copertina e metadati",
-                    "Embed cover art and metadata"
-                ),
-            );
-            if self.cfg.mode == Mode::Video {
+            });
+            ui.label(RichText::new(tr!("Utile per video con restrizioni d'età o quando YouTube chiede di dimostrare che non sei un robot.", "Useful for age-restricted videos or when YouTube asks you to prove you are not a robot.")).small().color(ui.visuals().weak_text_color()));
+            ui.horizontal(|ui| {
+                ui.label(tr!("Dimensione del testo", "Text size"));
+                let sizes = [
+                    (1.0_f32, tr!("Normale", "Normal")),
+                    (1.15, tr!("Grande", "Large")),
+                    (1.3, tr!("Molto grande", "Very large")),
+                    (1.5, tr!("Enorme", "Huge")),
+                ];
+                let current = sizes
+                    .iter()
+                    .find(|(v, _)| (self.cfg.ui_scale - v).abs() < 0.01)
+                    .map(|(_, l)| *l)
+                    .unwrap_or(tr!("Personalizzata", "Custom"));
+                egui::ComboBox::from_id_salt("scale")
+                    .selected_text(current)
+                    .show_ui(ui, |ui| {
+                        for (v, l) in sizes {
+                            if ui.selectable_value(&mut self.cfg.ui_scale, v, l).clicked() {
+                                ctx.set_zoom_factor(v);
+                                self.cfg.save();
+                            }
+                        }
+                    });
                 ui.label(
-                    RichText::new(tr!(
-                        "I link Spotify vengono sempre scaricati come audio.",
-                        "Spotify links are always downloaded as audio."
-                    ))
-                    .small()
-                    .color(ui.visuals().weak_text_color()),
+                    RichText::new(tr!("(oppure Ctrl + e Ctrl −)", "(or Ctrl + and Ctrl −)"))
+                        .small()
+                        .color(ui.visuals().weak_text_color()),
                 );
-            }
-
-            ui.collapsing(tr!("Opzioni avanzate", "Advanced options"), |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(tr!("Usa i cookie del browser", "Use browser cookies"));
-                    egui::ComboBox::from_id_salt("ck")
-                        .selected_text(label_of(&BROWSERS, &self.cfg.cookies_browser))
-                        .show_ui(ui, |ui| {
-                            for (v, l) in BROWSERS {
-                                ui.selectable_value(&mut self.cfg.cookies_browser, v.to_string(), loc(l));
-                            }
-                        });
-                });
-                ui.label(RichText::new(tr!("Utile per video con restrizioni d'età o quando YouTube chiede di dimostrare che non sei un robot.", "Useful for age-restricted videos or when YouTube asks you to prove you are not a robot.")).small().color(ui.visuals().weak_text_color()));
-                ui.horizontal(|ui| {
-                    ui.label(tr!("Dimensione del testo", "Text size"));
-                    let sizes = [
-                        (1.0_f32, tr!("Normale", "Normal")),
-                        (1.15, tr!("Grande", "Large")),
-                        (1.3, tr!("Molto grande", "Very large")),
-                        (1.5, tr!("Enorme", "Huge")),
-                    ];
-                    let current = sizes
-                        .iter()
-                        .find(|(v, _)| (self.cfg.ui_scale - v).abs() < 0.01)
-                        .map(|(_, l)| *l)
-                        .unwrap_or(tr!("Personalizzata", "Custom"));
-                    egui::ComboBox::from_id_salt("scale")
-                        .selected_text(current)
-                        .show_ui(ui, |ui| {
-                            for (v, l) in sizes {
-                                if ui.selectable_value(&mut self.cfg.ui_scale, v, l).clicked() {
-                                    ctx.set_zoom_factor(v);
-                                    self.cfg.save();
-                                }
-                            }
-                        });
-                    ui.label(RichText::new(tr!("(oppure Ctrl + e Ctrl −)", "(or Ctrl + and Ctrl −)")).small().color(ui.visuals().weak_text_color()));
-                });
-                ui.checkbox(&mut self.cfg.auto_update_app, tr!("Installa automaticamente gli aggiornamenti di Dropall", "Install Dropall updates automatically"));
-                ui.horizontal(|ui| {
-                    let can_check = !self.update_checking && !matches!(self.update, UpdateUi::Working(_));
-                    if ui.add_enabled(can_check, egui::Button::new(tr!("Controlla aggiornamenti di Dropall", "Check for Dropall updates"))).clicked() {
-                        self.auto_install = true;
-                        self.start_update_check(ctx);
-                    }
-                    if ui.add_enabled(!self.tools.busy && !self.running, egui::Button::new(tr!("Aggiorna yt-dlp ora", "Update yt-dlp now"))).clicked() {
-                        self.start_setup(ctx);
-                    }
-                    if ui.button(tr!("Apri cartella dei download", "Open downloads folder")).clicked() {
-                        open_folder(&self.cfg.out_dir);
-                    }
-                });
+            });
+            ui.checkbox(
+                &mut self.cfg.auto_update_app,
+                tr!(
+                    "Installa automaticamente gli aggiornamenti di Dropall",
+                    "Install Dropall updates automatically"
+                ),
+            );
+            ui.horizontal(|ui| {
+                let can_check =
+                    !self.update_checking && !matches!(self.update, UpdateUi::Working(_));
+                if ui
+                    .add_enabled(
+                        can_check,
+                        egui::Button::new(tr!(
+                            "Controlla aggiornamenti di Dropall",
+                            "Check for Dropall updates"
+                        )),
+                    )
+                    .clicked()
+                {
+                    self.auto_install = true;
+                    self.start_update_check(ctx);
+                }
+                if ui
+                    .add_enabled(
+                        !self.tools.busy && !self.running,
+                        egui::Button::new(tr!("Aggiorna yt-dlp ora", "Update yt-dlp now")),
+                    )
+                    .clicked()
+                {
+                    self.start_setup(ctx);
+                }
+                if ui
+                    .button(tr!("Apri cartella dei download", "Open downloads folder"))
+                    .clicked()
+                {
+                    open_folder(&self.cfg.out_dir);
+                }
             });
         });
     }
@@ -1278,15 +1487,15 @@ fn configure_style(ctx: &egui::Context) {
         v.dark_mode = true;
         // testo chiaro (14:1 sullo sfondo), secondario ben leggibile (8:1)
         v.widgets.noninteractive.fg_stroke =
-            egui::Stroke::new(1.0, Color32::from_rgb(230, 239, 238));
-        v.widgets.inactive.fg_stroke = egui::Stroke::new(1.0, Color32::from_rgb(234, 242, 241));
+            egui::Stroke::new(1.0, Color32::from_rgb(238, 238, 238));
+        v.widgets.inactive.fg_stroke = egui::Stroke::new(1.0, Color32::from_rgb(242, 242, 242));
         v.widgets.hovered.fg_stroke = egui::Stroke::new(1.5, Color32::WHITE);
         v.widgets.active.fg_stroke = egui::Stroke::new(1.5, Color32::WHITE);
-        v.weak_text_color = Some(Color32::from_rgb(158, 184, 184));
-        v.panel_fill = Color32::from_rgb(12, 23, 25);
-        v.window_fill = Color32::from_rgb(15, 30, 33);
-        v.extreme_bg_color = Color32::from_rgb(8, 17, 19); // sfondo dei campi e delle barre
-        v.faint_bg_color = Color32::from_rgb(19, 37, 41);
+        v.weak_text_color = Some(Color32::from_rgb(170, 170, 170));
+        v.panel_fill = Color32::from_rgb(10, 10, 10);
+        v.window_fill = Color32::from_rgb(18, 18, 18);
+        v.extreme_bg_color = Color32::from_rgb(4, 4, 4); // sfondo dei campi e delle barre
+        v.faint_bg_color = Color32::from_rgb(26, 26, 26);
         v.override_text_color = None;
 
         // accento arancione: selezione, barra di avanzamento, link, bordo del campo con focus
@@ -1298,18 +1507,18 @@ fn configure_style(ctx: &egui::Context) {
 
         v.widgets.noninteractive.bg_fill = CARD_BG;
         v.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, LINE);
-        v.widgets.inactive.bg_fill = Color32::from_rgb(30, 52, 57);
+        v.widgets.inactive.bg_fill = Color32::from_rgb(38, 38, 38);
         // contorno ben visibile su caselle, menu e pulsanti (prima si confondevano con lo sfondo)
-        v.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, Color32::from_rgb(70, 106, 112));
-        v.widgets.inactive.weak_bg_fill = Color32::from_rgb(30, 52, 57);
-        v.widgets.hovered.bg_fill = Color32::from_rgb(40, 66, 70);
-        v.widgets.hovered.weak_bg_fill = Color32::from_rgb(40, 66, 70);
+        v.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, Color32::from_rgb(92, 92, 92));
+        v.widgets.inactive.weak_bg_fill = Color32::from_rgb(38, 38, 38);
+        v.widgets.hovered.bg_fill = Color32::from_rgb(52, 52, 52);
+        v.widgets.hovered.weak_bg_fill = Color32::from_rgb(52, 52, 52);
         v.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, ACCENT);
         v.widgets.active.bg_fill = ACCENT;
         v.widgets.active.weak_bg_fill = ACCENT;
         v.widgets.active.bg_stroke = egui::Stroke::new(1.0, ACCENT_TEXT);
-        v.widgets.open.bg_fill = Color32::from_rgb(40, 66, 70);
-        v.widgets.open.weak_bg_fill = Color32::from_rgb(40, 66, 70);
+        v.widgets.open.bg_fill = Color32::from_rgb(52, 52, 52);
+        v.widgets.open.weak_bg_fill = Color32::from_rgb(52, 52, 52);
 
         let r = egui::CornerRadius::same(8);
         v.widgets.noninteractive.corner_radius = r;
@@ -1323,12 +1532,17 @@ fn configure_style(ctx: &egui::Context) {
 impl App {
     /// Aggiunge link magnet, indirizzi e file .torrent ai torrent.
     fn add_torrent_inputs(&mut self, lines: Vec<String>) {
+        let dir = self.cfg.torrent_dir.clone();
+        self.add_torrent_inputs_in(lines, dir);
+    }
+
+    fn add_torrent_inputs_in(&mut self, lines: Vec<String>, dir: PathBuf) {
         if !self.cfg.terms_accepted {
             // si parte solo dopo aver letto e accettato le avvertenze legali
             self.held_torrents.extend(lines);
             return;
         }
-        self.hub.add_lines(lines, self.cfg.torrent_dir.clone());
+        self.hub.add_lines(lines, dir);
     }
 
     /// Elementi arrivati da riga di comando o da un'altra istanza (magnet, .torrent).

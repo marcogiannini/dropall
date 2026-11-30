@@ -22,7 +22,7 @@ It runs on **Windows, Linux and macOS**, it is small and lightweight (the Linux 
   <tr>
     <td><img src="docs/screenshots/en-home.png" alt="One list with all downloads" width="100%"></td>
     <td><img src="docs/screenshots/en-link.png" alt="Pasting a link shows only the options that matter" width="100%"></td>
-    <td><img src="docs/screenshots/en-settings.png" alt="Torrent options and block list" width="100%"></td>
+    <td><img src="docs/screenshots/en-settings.png" alt="Settings: default folders and formats" width="100%"></td>
   </tr>
   <tr>
     <td align="center"><sub>Everything in one list</sub></td>
@@ -33,6 +33,10 @@ It runs on **Windows, Linux and macOS**, it is small and lightweight (the Linux 
 
 ## What's new
 
+- **Several playlists at once.** Paste as many playlist links as you like: each one is downloaded in full, one after the other, into its own folder named after the playlist, and its row shows the playlist name. A link that points to a playlist (not to a single video) is downloaded whole even if *Download the whole playlist* is off.
+- **Orange and black.** The dark theme is now black and charcoal with orange accents, instead of teal.
+- **Notifications say Dropall.** On Windows the pop-up shown when a download finishes now carries the Dropall name and icon instead of “Windows PowerShell”.
+- **Defaults in Settings, changes per download.** *Settings* now holds the default folders (video and music, files, torrents), the video and audio format, the bitrate (192 kbps by default, a good middle ground), the volume levelling with mp3rgain (track gain with clipping protection by default, album mode optional) and the speed limit. On the *Download* screen every download starts from those values and you can change the folder, format, bitrate, mp3rgain options and speed limit for that download only. Per-download speed limits apply to videos, music and files, not to torrents. Existing installations keep the bitrate they had chosen.
 - **A new look, with a sidebar.** Dropall now has a sidebar with *Download*, *Queues*, *Torrent* and *Settings*, a calmer teal-and-orange dark theme, and a table for your downloads: one row per download with name, type, size, speed and status, a thin orange line for progress, and a **More** menu for pause, move, open folder and remove. File queues and torrent options are no longer buried in the settings.
 - **Block lists for torrents.** Dropall can refuse connections from the addresses on a PeerGuardian-style block list (anti-P2P organisations, spam, malware and attack sources). A public, daily-updated list is loaded when the app starts and refreshed from the Internet at every launch; if you are offline it uses the last saved copy. You can choose your own list (an address or a file in `.p2p`, eMule `ipfilter.dat` or plain IP format, also `.gz` or `.zip`) or turn it off in the torrent options.
 - **Same volume for all your music.** When you download audio as MP3 or M4A, Dropall can level the volume of every track with [mp3rgain](https://github.com/M-Igashi/mp3rgain), without re-encoding, so there is no quality loss. mp3rgain is downloaded and updated by itself at every launch, like yt-dlp. It can be turned off next to the audio format.

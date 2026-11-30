@@ -9,6 +9,11 @@ Videos, music, files and torrents: paste a link, press a button, and Dropall doe
 </p>
 
 ### What's new
+- **Several playlists at once.** Paste as many playlist links as you like: each one is downloaded in full, one after the other, into its own folder named after the playlist, and its row shows the playlist name. A link that points to a playlist (not to a single video) is downloaded whole even if *Download the whole playlist* is off.
+- **Orange and black.** The dark theme is now black and charcoal with orange accents, instead of teal.
+- **Notifications say Dropall.** On Windows the pop-up shown when a download finishes now carries the Dropall name and icon instead of “Windows PowerShell”.
+- **Defaults in Settings, changes per download.** *Settings* now holds the default folders (video and music, files, torrents), the video and audio format, the bitrate (192 kbps by default, a good middle ground), the volume levelling with mp3rgain (track gain with clipping protection by default, album mode optional) and the speed limit. On the *Download* screen every download starts from those values and you can change the folder, format, bitrate, mp3rgain options and speed limit for that download only. Per-download speed limits apply to videos, music and files, not to torrents. Existing installations keep the bitrate they had chosen.
+- **Italian wording.** The speeds in the sidebar are now labelled *Download* and *Upload* in Italian too, as people actually say.
 - **Sidebar counters fixed.** The number next to *Queues* now counts the files still to download (it used to show the number of queues, which is never zero), and the one next to *Torrent* counts the torrents still downloading or sharing.
 - **A new look, with a sidebar.** Dropall now has a sidebar with *Download*, *Queues*, *Torrent* and *Settings*, a calmer teal-and-orange dark theme, and a table for your downloads: one row per download with name, type, size, speed and status, a thin orange line for progress, and a **More** menu for pause, move, open folder and remove. File queues and torrent options are no longer buried in the settings.
 - **Block list update fixed.** The block list could fail to refresh with “cannot rename … blocklist.part” (a bug introduced in 0.10.3); it now downloads and updates normally at every launch.

@@ -15,7 +15,7 @@ fn nav_item(ui: &mut egui::Ui, selected: bool, label: &str, count: Option<usize>
     let weak = ui.visuals().weak_text_color();
     let p = ui.painter();
     if selected {
-        p.rect_filled(rect, 9, Color32::from_rgb(24, 48, 54));
+        p.rect_filled(rect, 9, Color32::from_rgb(40, 28, 20));
         p.rect_filled(
             egui::Rect::from_min_size(rect.min, egui::vec2(3.0, rect.height())),
             egui::CornerRadius {
@@ -27,7 +27,7 @@ fn nav_item(ui: &mut egui::Ui, selected: bool, label: &str, count: Option<usize>
             ACCENT,
         );
     } else if resp.hovered() {
-        p.rect_filled(rect, 9, Color32::from_rgb(21, 41, 46));
+        p.rect_filled(rect, 9, Color32::from_rgb(30, 30, 30));
     }
     if resp.has_focus() {
         p.rect_stroke(
@@ -38,9 +38,9 @@ fn nav_item(ui: &mut egui::Ui, selected: bool, label: &str, count: Option<usize>
         );
     }
     let color = if selected {
-        Color32::from_rgb(234, 242, 241)
+        Color32::from_rgb(242, 242, 242)
     } else {
-        Color32::from_rgb(190, 208, 208)
+        Color32::from_rgb(200, 200, 200)
     };
     let font = egui::FontId::proportional(15.5);
     p.text(
@@ -123,7 +123,10 @@ impl App {
                 .color(weak),
             );
             ui.add_space(6.0);
-            for (label, v) in [(tr!("In su", "Up"), up), (tr!("In giù", "Down"), down)] {
+            for (label, v) in [
+                (tr!("Upload", "Upload"), up),
+                (tr!("Download", "Download"), down),
+            ] {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(label).small().color(weak));
                     ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
@@ -173,7 +176,14 @@ impl App {
 
     pub(super) fn page_settings(&mut self, ui: &mut egui::Ui) {
         page_title(ui, tr!("Impostazioni", "Settings"), "");
+        let ctx = ui.ctx().clone();
+        self.folders_card(ui, &ctx);
+        ui.add_space(8.0);
+        self.media_defaults_card(ui);
+        ui.add_space(8.0);
         self.dm_speed_card(ui);
+        ui.add_space(8.0);
+        self.general_card(ui, &ctx);
         ui.add_space(8.0);
         card(ui, |ui| {
             ui.label(RichText::new(tr!("Avvisi e finestra", "Alerts and window")).strong());
