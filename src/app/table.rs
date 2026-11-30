@@ -7,6 +7,23 @@ use super::{ACCENT, LINE, SIDE_BG};
 use crate::tr;
 use eframe::egui::{self, Align, Color32, Layout, RichText};
 
+thread_local! {
+    /// Nome del download di cui si stanno disegnando i comandi: i pulsanti ripetuti in ogni riga
+    /// («Pausa», «Altro»…) lo aggiungono all'etichetta per chi usa uno screen reader.
+    static ROW_NAME: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+fn row_label(action: &str) -> String {
+    ROW_NAME.with(|n| {
+        let n = n.borrow();
+        if n.is_empty() {
+            action.to_string()
+        } else {
+            format!("{action}: {n}")
+        }
+    })
+}
+
 const GAP: f32 = 10.0;
 const PAD: i8 = 14;
 const CELL_H: f32 = 40.0;
@@ -181,7 +198,9 @@ pub(super) fn row(ui: &mut egui::Ui, r: &Row, actions: impl FnOnce(&mut egui::Ui
                             .truncate(),
                     );
                 });
+                ROW_NAME.with(|n| *n.borrow_mut() = r.name.clone());
                 cell(ui, c.actions, Layout::right_to_left(Align::Center), actions);
+                ROW_NAME.with(|n| n.borrow_mut().clear());
             });
         });
     let rect = framed.response.rect;
@@ -213,5 +232,15 @@ pub(super) fn primary(ui: &mut egui::Ui, label: &str, strong: bool) -> bool {
     } else {
         egui::Button::new(label)
     };
-    ui.add(b.min_size(egui::vec2(0.0, 28.0))).clicked()
+    let r = ui.add(b.min_size(egui::vec2(0.0, 28.0)));
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label(label)));
+    r.clicked()
+}
+
+/// Menu «Altro» di una riga: letto come «Altro: nome del download».
+pub(super) fn more_menu<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) {
+    let label = row_label(tr!("Altro", "More"));
+    let r = ui.menu_button(tr!("Altro", "More"), add);
+    r.response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
 }

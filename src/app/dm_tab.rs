@@ -388,7 +388,7 @@ impl App {
         };
         let id = it.id;
         super::table::row(ui, &row, |ui| {
-            ui.menu_button(tr!("Altro", "More"), |ui| {
+            super::table::more_menu(ui, |ui| {
                 if it.state != State::Done {
                     if ui
                         .add_enabled(!first, egui::Button::new(tr!("Sposta su", "Move up")))

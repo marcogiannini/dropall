@@ -228,7 +228,7 @@ impl App {
             detail_color: (it.state == TState::Error).then_some(ERR),
         };
         super::table::row(ui, &row, |ui| {
-            ui.menu_button(tr!("Altro", "More"), |ui| {
+            super::table::more_menu(ui, |ui| {
                 if ui.button(tr!("Apri cartella", "Open folder")).clicked() {
                     open_folder(&PathBuf::from(&it.save_path));
                 }

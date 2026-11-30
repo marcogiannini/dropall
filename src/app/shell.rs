@@ -63,7 +63,9 @@ fn nav_item(ui: &mut egui::Ui, selected: bool, label: &str, count: Option<usize>
 }
 
 fn page_title(ui: &mut egui::Ui, title: &str, hint: &str) {
-    ui.label(RichText::new(title).size(22.0).strong());
+    // titolo di pagina vero e proprio: lo screen reader lo annuncia come intestazione
+    let h = ui.label(RichText::new(title).size(22.0).strong());
+    h.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Heading, true, title));
     if !hint.is_empty() {
         ui.label(RichText::new(hint).color(ui.visuals().weak_text_color()));
     }
