@@ -9,6 +9,7 @@ Videos, music, files and torrents: paste a link, press a button, and Dropall doe
 </p>
 
 ### What's new
+- **Sidebar counters fixed.** The number next to *Queues* now counts the files still to download (it used to show the number of queues, which is never zero), and the one next to *Torrent* counts the torrents still downloading or sharing.
 - **A new look, with a sidebar.** Dropall now has a sidebar with *Download*, *Queues*, *Torrent* and *Settings*, a calmer teal-and-orange dark theme, and a table for your downloads: one row per download with name, type, size, speed and status, a thin orange line for progress, and a **More** menu for pause, move, open folder and remove. File queues and torrent options are no longer buried in the settings.
 - **Block list update fixed.** The block list could fail to refresh with “cannot rename … blocklist.part” (a bug introduced in 0.10.3); it now downloads and updates normally at every launch.
 - **Cleaner uninstall on Windows.** The uninstaller now also removes the leftover copy from an update, and at the end asks whether you want to delete Dropall's settings and data too (your downloaded files are never touched).

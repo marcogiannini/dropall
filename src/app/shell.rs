@@ -3,6 +3,7 @@
 use super::home::Page;
 use super::{card, selfupdate, App, ACCENT, LINE};
 use crate::dm;
+use crate::torrent::TState;
 use crate::tr;
 use eframe::egui::{self, Align, Color32, RichText};
 
@@ -76,6 +77,21 @@ impl App {
         let down = snap.items.iter().map(|i| i.speed).sum::<f64>()
             + tors.iter().map(|t| t.down_rate as f64).sum::<f64>();
         let up = tors.iter().map(|t| t.up_rate as f64).sum::<f64>();
+        // numeri accanto alle voci: quanti download ci sono ancora da fare (non le code, che esistono sempre)
+        let files_todo = snap
+            .items
+            .iter()
+            .filter(|i| {
+                matches!(
+                    i.state,
+                    dm::State::Queued | dm::State::Downloading | dm::State::Paused
+                )
+            })
+            .count();
+        let torrents_todo = tors
+            .iter()
+            .filter(|t| !matches!(t.state, TState::Finished | TState::Error))
+            .count();
 
         ui.horizontal(|ui| {
             ui.add(egui::Image::new((self.logo.id(), egui::vec2(34.0, 34.0))).alt_text("Dropall"));
@@ -85,8 +101,8 @@ impl App {
         ui.spacing_mut().item_spacing.y = 4.0;
         for (page, label, count) in [
             (Page::Download, tr!("Scarica", "Download"), None),
-            (Page::Queues, tr!("Code", "Queues"), Some(snap.queues.len())),
-            (Page::Torrent, "Torrent", Some(tors.len())),
+            (Page::Queues, tr!("Code", "Queues"), Some(files_todo)),
+            (Page::Torrent, "Torrent", Some(torrents_todo)),
             (Page::Settings, tr!("Impostazioni", "Settings"), None),
         ] {
             if nav_item(ui, self.home.page == page, label, count) {
