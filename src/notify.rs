@@ -73,6 +73,44 @@ pub fn message(names: &[String], failed: bool) -> Option<(String, String)> {
     }
 }
 
+/// Ricorda l'ultimo quarto di avanzamento annunciato per ogni download, così lo screen reader
+/// sente «50%» una volta sola e non a ogni aggiornamento.
+#[derive(Default)]
+pub struct Steps {
+    last: HashMap<String, u32>,
+}
+
+impl Steps {
+    /// `Some(25|50|75)` quando il download ha appena superato quella soglia.
+    pub fn due(&mut self, key: &str, fraction: f32) -> Option<u32> {
+        let bucket = ((fraction.clamp(0.0, 1.0) * 4.0) as u32).min(3);
+        let seen = self.last.entry(key.to_string()).or_insert(0);
+        if bucket > *seen {
+            *seen = bucket;
+            Some(bucket * 25)
+        } else {
+            None
+        }
+    }
+
+    /// Dimentica i download che non ci sono più (o che sono ripartiti da zero).
+    pub fn keep_only(&mut self, alive: &[String]) {
+        self.last.retain(|k, _| alive.iter().any(|a| a == k));
+    }
+}
+
+/// Frase per lo screen reader: cosa è appena finito o fallito.
+pub fn spoken(done: &[String], failed: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for n in done {
+        out.push(format!("{n}: {}", tr!("completato", "finished")));
+    }
+    for n in failed {
+        out.push(format!("{n}: {}", tr!("non riuscito", "failed")));
+    }
+    out
+}
+
 /// Mostra l'avviso senza bloccare l'interfaccia. Se il sistema non lo permette si ignora.
 pub fn show(title: String, body: String) {
     std::thread::spawn(move || {
@@ -155,6 +193,19 @@ mod tests {
         ]);
         assert_eq!(f.failed, vec!["file-a".to_string()]);
         assert!(f.done.is_empty());
+    }
+
+    #[test]
+    fn progress_is_announced_once_per_quarter() {
+        let mut s = Steps::default();
+        assert_eq!(s.due("a", 0.10), None);
+        assert_eq!(s.due("a", 0.26), Some(25));
+        assert_eq!(s.due("a", 0.30), None);
+        assert_eq!(s.due("a", 0.80), Some(75));
+        assert_eq!(s.due("a", 0.99), None);
+        assert_eq!(s.due("b", 0.55), Some(50));
+        s.keep_only(&["b".to_string()]);
+        assert_eq!(s.due("a", 0.30), Some(25));
     }
 
     #[test]

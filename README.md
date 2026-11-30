@@ -33,6 +33,7 @@ It runs on **Windows, Linux and macOS**, it is small and lightweight (the Linux 
 
 ## What's new
 
+- **Announcements for screen readers.** Dropall now says out loud, through the screen reader, when a download finishes or fails, without you having to move to its row. In *Settings* you can choose: off, finished and errors only (the default), or also progress at 25%, 50% and 75%.
 - **Clearer for screen readers.** The buttons in every row of the lists now say which download they belong to (“Pause: film-in-hd.mkv”, “More: film-in-hd.mkv”) instead of just “Pause” and “More”, and each page title is announced as a heading.
 - **Several playlists at once.** Paste as many playlist links as you like: each one is downloaded in full, one after the other, into its own folder named after the playlist, and its row shows the playlist name. A link that points to a playlist (not to a single video) is downloaded whole even if *Download the whole playlist* is off.
 - **Orange and black.** The dark theme is now black and charcoal with orange accents, instead of teal.

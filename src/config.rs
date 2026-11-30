@@ -59,6 +59,8 @@ pub struct Config {
     pub norm_album: bool,
     /// mp3rgain: abbassa il guadagno se servirebbe a evitare la distorsione (clipping)
     pub norm_clip: bool,
+    /// annunci per lo screen reader: 0 spenti, 1 solo fine ed errori, 2 anche l'avanzamento
+    pub sr_announce: u8,
 }
 
 impl Default for Config {
@@ -85,6 +87,7 @@ impl Default for Config {
             normalize_audio: true,
             norm_album: false,
             norm_clip: true,
+            sr_announce: 1,
             dm_connections: 8,
             speed_limit_kbps: 0,
             out_dir,

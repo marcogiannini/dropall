@@ -230,6 +230,10 @@ pub struct App {
     blocklist_busy: bool,
     /// ricorda gli stati dei download per sapere quando ne finisce uno
     watcher: crate::notify::Watcher,
+    steps: crate::notify::Steps,
+    /// testo letto dallo screen reader (regione live invisibile)
+    sr_text: String,
+    sr_flip: bool,
     /// casella di conferma nella finestra delle avvertenze legali
     terms_check: bool,
     /// link magnet/.torrent arrivati prima dell'accettazione delle avvertenze
@@ -307,6 +311,9 @@ impl App {
             blocklist_status: String::new(),
             blocklist_busy: false,
             watcher: crate::notify::Watcher::default(),
+            steps: crate::notify::Steps::default(),
+            sr_text: String::new(),
+            sr_flip: false,
             terms_check: false,
             held_torrents: Vec::new(),
             tray_failed: false,
@@ -736,6 +743,7 @@ impl eframe::App for App {
                         }
                         ui.add_space(10.0);
                         self.legal_line(ui);
+                        self.sr_live(ui);
                     });
             });
     }
@@ -1334,7 +1342,12 @@ impl App {
         use crate::notify::Phase;
         use crate::torrent::TState;
         let mut now: Vec<(String, Phase, String)> = Vec::new();
+        // chi sta scaricando davvero: (chiave, nome, frazione) per gli annunci a soglie
+        let mut progress: Vec<(String, String, f32)> = Vec::new();
         for j in &self.jobs {
+            if j.state == JobState::Running {
+                progress.push((format!("m{}", j.id), j.label.clone(), j.pct));
+            }
             let phase = match j.state {
                 JobState::Waiting | JobState::Running => Phase::Active,
                 JobState::Done => Phase::Done,
@@ -1350,6 +1363,9 @@ impl App {
                 dm::State::Failed => Phase::Failed,
                 _ => Phase::Active,
             };
+            if i.state == dm::State::Downloading && i.total.is_some() {
+                progress.push((format!("f{}", i.id), i.file_name.clone(), i.fraction()));
+            }
             now.push((format!("f{}", i.id), phase, i.file_name.clone()));
         }
         for t in self.hub.snapshot() {
@@ -1360,9 +1376,13 @@ impl App {
                 TState::Checking => Phase::Quiet,
                 _ => Phase::Active,
             };
+            if t.state == TState::Downloading && t.total > 0 {
+                progress.push((format!("t{}", t.hash), t.name.clone(), t.fraction()));
+            }
             now.push((format!("t{}", t.hash), phase, t.name.clone()));
         }
         let finished = self.watcher.update(now);
+        self.announce(&finished, &progress);
         if !self.cfg.notify_done || !self.cfg.terms_accepted {
             return;
         }
@@ -1371,6 +1391,48 @@ impl App {
                 crate::notify::show(title, body);
             }
         }
+    }
+
+    /// Prepara la frase per lo screen reader: fine o errore dei download e, se richiesto,
+    /// l'avanzamento a quarti. Con gli annunci spenti non scrive nulla.
+    fn announce(&mut self, finished: &crate::notify::Finished, progress: &[(String, String, f32)]) {
+        let alive: Vec<String> = progress.iter().map(|p| p.0.clone()).collect();
+        self.steps.keep_only(&alive);
+        if self.cfg.sr_announce == 0 {
+            return;
+        }
+        let mut lines = crate::notify::spoken(&finished.done, &finished.failed);
+        if self.cfg.sr_announce >= 2 {
+            for (key, name, f) in progress {
+                if let Some(p) = self.steps.due(key, *f) {
+                    lines.push(format!("{name}: {p}%"));
+                }
+            }
+        }
+        if !lines.is_empty() {
+            self.sr_flip = !self.sr_flip;
+            // lo spazio finale fa cambiare il testo anche se la frase è identica alla precedente
+            self.sr_text = format!(
+                "{}.{}",
+                lines.join(". "),
+                if self.sr_flip { " " } else { "" }
+            );
+        }
+    }
+
+    /// Regione «live» invisibile: lo screen reader legge ogni nuovo testo senza che l'utente
+    /// debba spostarsi sulla riga.
+    fn sr_live(&self, ui: &mut egui::Ui) {
+        let text = self.sr_text.clone();
+        let r = ui.add(egui::Label::new(
+            RichText::new(&text)
+                .size(1.0)
+                .color(egui::Color32::TRANSPARENT),
+        ));
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text.clone()));
+        ui.ctx().accesskit_node_builder(r.id, |node| {
+            node.set_live(egui::accesskit::Live::Polite);
+        });
     }
 
     fn log_view(&self, ui: &mut egui::Ui) {

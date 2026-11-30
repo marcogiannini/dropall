@@ -196,6 +196,26 @@ impl App {
                     "Notify me when a download is finished"
                 ),
             );
+            ui.horizontal(|ui| {
+                let names = [
+                    tr!("Spenti", "Off"),
+                    tr!("Fine ed errori", "Finished and errors"),
+                    tr!(
+                        "Anche l'avanzamento (25%, 50%, 75%)",
+                        "Also progress (25%, 50%, 75%)"
+                    ),
+                ];
+                egui::ComboBox::from_label(tr!(
+                    "Annunci per lo screen reader",
+                    "Screen reader announcements"
+                ))
+                .selected_text(names[self.cfg.sr_announce.min(2) as usize])
+                .show_ui(ui, |ui| {
+                    for (i, n) in names.iter().enumerate() {
+                        ui.selectable_value(&mut self.cfg.sr_announce, i as u8, *n);
+                    }
+                });
+            });
             ui.checkbox(
                 &mut self.cfg.tray,
                 tr!(
