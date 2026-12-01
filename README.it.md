@@ -33,6 +33,7 @@ Funziona su **Windows, Linux e macOS**, è piccolo e leggero (l'AppImage per Lin
 
 ## Novità
 
+- **Scorciatoie da tastiera e partenza più chiara.** Ctrl+1…4 cambiano pagina e Ctrl+Invio avvia il download; cambiando pagina il focus va al suo inizio, così chi usa la tastiera o uno screen reader sa dove si trova. Sotto il campo del link una riga mostra sempre dove e come verrà scaricato (cartella, formato, limite di velocità), con un pulsante *Cambia* per modificarlo lì.
 - **Le novità dopo ogni aggiornamento.** Dopo che Dropall si è aggiornato, una finestra elenca cosa è cambiato rispetto all'ultima versione che usavi. Puoi riaprirla quando vuoi dal pulsante *Novità* in fondo alla pagina.
 - **Annunci per gli screen reader.** Dropall ora dice a voce, tramite lo screen reader, quando un download finisce o non riesce, senza che tu debba spostarti sulla sua riga. Nelle *Impostazioni* puoi scegliere: spenti, solo fine ed errori (il predefinito), oppure anche l'avanzamento al 25%, 50% e 75%.
 - **Più chiaro con gli screen reader.** I pulsanti di ogni riga degli elenchi ora dicono a quale download si riferiscono («Pausa: film-in-hd.mkv», «Altro: film-in-hd.mkv») invece del solo «Pausa» o «Altro», e il titolo di ogni pagina viene letto come intestazione.

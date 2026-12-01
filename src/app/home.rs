@@ -116,6 +116,8 @@ pub struct HomeUi {
     pub forced: Option<Kind>,
     pub filter: Filter,
     pub page: Page,
+    /// mostra le opzioni di questo download anche senza un link incollato
+    pub show_options: bool,
 }
 
 /// Pagine della barra laterale.
@@ -163,6 +165,36 @@ impl App {
         self.list_section(ui);
     }
 
+    /// «Video e musica in /cartella · MP3 192 kbps · senza limite»: cosa succede se premi Scarica.
+    fn summary_line(&self) -> String {
+        let d = &self.dl;
+        let format = if d.mode == crate::config::Mode::Audio {
+            if matches!(d.audio_format.as_str(), "flac" | "wav") {
+                super::label_of(&super::AUDIO_FORMATS, &d.audio_format).to_string()
+            } else {
+                format!(
+                    "{} {} kbps",
+                    super::label_of(&super::AUDIO_FORMATS, &d.audio_format),
+                    d.audio_bitrate
+                )
+            }
+        } else {
+            format!("Video {}", d.video_container.to_uppercase())
+        };
+        let limit = if d.speed_limit_kbps > 0 {
+            format!("{} KB/s", d.speed_limit_kbps)
+        } else {
+            tr!("senza limite di velocità", "no speed limit").to_string()
+        };
+        format!(
+            "{} {} · {} · {}",
+            tr!("Video e musica in", "Video and music in"),
+            d.out_dir.display(),
+            format,
+            limit
+        )
+    }
+
     fn kind_of(&self, line: &str) -> Kind {
         self.home.forced.unwrap_or_else(|| detect(line))
     }
@@ -175,6 +207,9 @@ impl App {
         let (has_media, has_file, has_tor) =
             (has(Kind::Media), has(Kind::File), has(Kind::Torrent));
         let has_input = !lines.is_empty();
+        // Ctrl+Invio scarica: va letto prima del campo di testo, che altrimenti lo userebbe
+        let want_submit =
+            ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
 
         let mut paste = false;
         card(ui, |ui| {
@@ -213,6 +248,9 @@ impl App {
                         "A YouTube or Spotify link, a file address or a magnet link. One per line."
                     )),
             );
+            if super::shell::take_focus_request(ui.ctx()) {
+                resp.request_focus();
+            }
             paste_fallback(ui.ctx(), &resp);
             edit_menu(&resp, &mut self.home.input);
             if let Some(id) = label_id {
@@ -278,6 +316,19 @@ impl App {
                 });
             });
 
+            // riepilogo di dove e come verrà scaricato, con un clic per cambiarlo
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(self.summary_line()).color(ui.visuals().weak_text_color()));
+                let label = if self.home.show_options {
+                    tr!("Nascondi le opzioni", "Hide options")
+                } else {
+                    tr!("Cambia", "Change")
+                };
+                if ui.small_button(label).clicked() {
+                    self.home.show_options = !self.home.show_options;
+                }
+            });
+
             // pulsante principale
             ui.add_space(4.0);
             let ready = self.tools.ytdlp.is_some() && !self.tools.busy;
@@ -302,7 +353,7 @@ impl App {
                 });
                 let r = ui.add(btn);
                 r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
-                if r.clicked() {
+                if r.clicked() || (want_submit && enabled) {
                     self.submit(ctx);
                 }
                 if has_media && self.running {
@@ -337,15 +388,16 @@ impl App {
         }
 
         // opzioni: solo quelle che servono ai tipi riconosciuti
-        if has_media {
+        let all = self.home.show_options;
+        if has_media || (all && !has_input) {
             ui.add_space(8.0);
             self.options_card(ui, ctx);
         }
-        if has_file {
+        if has_file || (all && !has_input) {
             ui.add_space(8.0);
             self.file_options_card(ui, ctx);
         }
-        if has_tor {
+        if has_tor || (all && !has_input) {
             ui.add_space(8.0);
             self.torrent_folder_card(ui, ctx);
         }
@@ -402,6 +454,7 @@ impl App {
         self.home.input = leftover;
         // le opzioni cambiate valevano per questo download: si torna ai predefiniti
         self.dl = self.cfg.clone();
+        self.home.show_options = false;
     }
 
     fn file_options_card(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {

@@ -14,6 +14,17 @@ pub(super) struct Entry {
 /// Dalla più recente alla più vecchia. Ad ogni versione si aggiunge qui la sua voce.
 pub(super) const ENTRIES: &[Entry] = &[
     Entry {
+        version: "0.16.0",
+        it: &[
+            "Tastiera: Ctrl+1…4 per cambiare pagina, Ctrl+Invio per scaricare. Cambiando pagina il focus va all'inizio della nuova pagina.",
+            "Sotto il campo del link vedi sempre dove e come verrà scaricato (cartella, formato, limite), con «Cambia» per modificarlo al volo.",
+        ],
+        en: &[
+            "Keyboard: Ctrl+1…4 to switch page, Ctrl+Enter to download. When you change page, focus moves to the start of the new page.",
+            "Under the link box you always see where and how the download will go (folder, format, limit), with “Change” to adjust it on the spot.",
+        ],
+    },
+    Entry {
         version: "0.15.0",
         it: &["Questa finestra: dopo ogni aggiornamento ti mostra le novità. Puoi riaprirla dal pulsante «Novità» in fondo alla pagina."],
         en: &["This window: after every update it shows you what's new. You can reopen it from the “What's new” button at the bottom of the page."],
@@ -167,18 +178,18 @@ mod tests {
 
     #[test]
     fn first_time_shows_the_latest_few_and_never_more_than_the_cap() {
-        let l = entries_since(ENTRIES, "", "0.15.0");
+        let l = entries_since(ENTRIES, "", "0.16.0");
         assert_eq!(l.len(), MAX_ENTRIES.min(ENTRIES.len()));
-        assert_eq!(l[0].version, "0.15.0");
+        assert_eq!(l[0].version, "0.16.0");
     }
 
     #[test]
     fn due_only_after_an_update_for_people_who_accepted_the_terms() {
         assert!(due("0.13.0", "0.14.0", true));
-        assert!(!due("0.15.0", "0.15.0", true));
+        assert!(!due("0.16.0", "0.16.0", true));
         assert!(!due("0.13.0", "0.14.0", false));
         // una versione senza voci (per esempio una correzione) non apre nulla
-        assert!(!due("0.15.0", "0.15.1", true));
+        assert!(!due("0.16.0", "0.16.1", true));
     }
 
     #[test]

@@ -715,6 +715,7 @@ impl eframe::App for App {
         self.licenses_window(ctx);
         self.legal_window(ctx);
         self.whatsnew_window(ctx);
+        self.page_shortcuts(ctx);
         // le velocità e le percentuali dei torrent si aggiornano anche senza input
         if self.hub.is_running() {
             ctx.request_repaint_after(std::time::Duration::from_millis(500));
@@ -1148,7 +1149,7 @@ impl App {
                 .color(ui.visuals().weak_text_color()),
             );
             if ui.small_button(tr!("Impostazioni", "Settings")).clicked() {
-                self.home.page = home::Page::Settings;
+                self.go_to(ui.ctx(), home::Page::Settings);
             }
         });
     }

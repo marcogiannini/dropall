@@ -8,10 +8,17 @@ use crate::tr;
 use eframe::egui::{self, Align, Color32, RichText};
 
 /// Voce della barra laterale: la pagina scelta ha il filo arancione a sinistra.
-fn nav_item(ui: &mut egui::Ui, selected: bool, label: &str, count: Option<usize>) -> bool {
+fn nav_item(
+    ui: &mut egui::Ui,
+    selected: bool,
+    label: &str,
+    count: Option<usize>,
+    key: usize,
+) -> bool {
     let (rect, resp) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), 38.0), egui::Sense::click());
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, selected, label));
+    let resp = resp.on_hover_text(format!("Ctrl+{key}"));
     let weak = ui.visuals().weak_text_color();
     let p = ui.painter();
     if selected {
@@ -62,9 +69,30 @@ fn nav_item(ui: &mut egui::Ui, selected: bool, label: &str, count: Option<usize>
     resp.clicked()
 }
 
+const FOCUS_KEY: &str = "focus_page_start";
+
+/// Chiede che alla prossima disegnata il focus vada all'inizio della pagina.
+pub(super) fn ask_focus(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::NULL.with(FOCUS_KEY), true));
+}
+
+/// `true` una sola volta dopo `ask_focus`.
+pub(super) fn take_focus_request(ctx: &egui::Context) -> bool {
+    ctx.data_mut(|d| d.remove_temp::<bool>(egui::Id::NULL.with(FOCUS_KEY)))
+        .unwrap_or(false)
+}
+
 fn page_title(ui: &mut egui::Ui, title: &str, hint: &str) {
     // titolo di pagina vero e proprio: lo screen reader lo annuncia come intestazione
-    let h = ui.label(RichText::new(title).size(22.0).strong());
+    let h = ui.add(
+        egui::Label::new(RichText::new(title).size(22.0).strong())
+            .sense(egui::Sense::focusable_noninteractive()),
+    );
+    // dopo un cambio di pagina il focus passa al titolo: chi usa la tastiera o uno screen reader
+    // parte da lì e sente subito dove si trova
+    if take_focus_request(ui.ctx()) {
+        h.request_focus();
+    }
     h.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Heading, true, title));
     if !hint.is_empty() {
         ui.label(RichText::new(hint).color(ui.visuals().weak_text_color()));
@@ -73,6 +101,28 @@ fn page_title(ui: &mut egui::Ui, title: &str, hint: &str) {
 }
 
 impl App {
+    /// Cambia pagina e porta il focus all'inizio della nuova pagina.
+    pub(super) fn go_to(&mut self, ctx: &egui::Context, page: Page) {
+        if self.home.page != page {
+            self.home.page = page;
+            ask_focus(ctx);
+        }
+    }
+
+    /// Ctrl+1…4 per le pagine.
+    pub(super) fn page_shortcuts(&mut self, ctx: &egui::Context) {
+        for (key, page) in [
+            (egui::Key::Num1, Page::Download),
+            (egui::Key::Num2, Page::Queues),
+            (egui::Key::Num3, Page::Torrent),
+            (egui::Key::Num4, Page::Settings),
+        ] {
+            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, key)) {
+                self.go_to(ctx, page);
+            }
+        }
+    }
+
     pub(super) fn sidebar(&mut self, ui: &mut egui::Ui) {
         let snap = self.dm.snapshot();
         let tors = self.hub.snapshot();
@@ -101,14 +151,17 @@ impl App {
         });
         ui.add_space(18.0);
         ui.spacing_mut().item_spacing.y = 4.0;
-        for (page, label, count) in [
+        for (n, (page, label, count)) in [
             (Page::Download, tr!("Scarica", "Download"), None),
             (Page::Queues, tr!("Code", "Queues"), Some(files_todo)),
             (Page::Torrent, "Torrent", Some(torrents_todo)),
             (Page::Settings, tr!("Impostazioni", "Settings"), None),
-        ] {
-            if nav_item(ui, self.home.page == page, label, count) {
-                self.home.page = page;
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if nav_item(ui, self.home.page == page, label, count, n + 1) {
+                self.go_to(ui.ctx(), page);
             }
         }
 
