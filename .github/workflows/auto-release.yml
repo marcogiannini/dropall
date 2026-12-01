@@ -1,0 +1,33 @@
+name: Auto release
+
+# Pubblica da solo la nuova versione: a ogni push su main che cambia la
+# `version` in Cargo.toml, se il tag v<versione> non esiste ancora, avvia il
+# workflow "Release" con quella versione (che crea il tag, compila e pubblica).
+# Se la versione ha già un tag non fa nulla.
+on:
+  push:
+    branches: [main]
+    paths: ["Cargo.toml"]
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  trigger:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Avvia la release se la versione è nuova
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          V=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$V" >/dev/null 2>&1; then
+            echo "Il tag v$V esiste già: niente da pubblicare."
+            exit 0
+          fi
+          echo "Nuova versione $V: avvio la release."
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref main -f version="$V"
