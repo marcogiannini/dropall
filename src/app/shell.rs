@@ -262,6 +262,10 @@ impl App {
                 {
                     self.show_licenses = !self.show_licenses;
                 }
+                if ui.button(tr!("Novità", "What's new")).clicked() {
+                    self.news_since.clear();
+                    self.show_news = true;
+                }
                 if ui
                     .button(tr!("Avvertenze legali", "Legal notice"))
                     .clicked()

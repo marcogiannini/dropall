@@ -1,0 +1,191 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Finestra «Novità»: dopo un aggiornamento mostra cosa è cambiato dall'ultima versione vista.
+use super::App;
+use crate::tr;
+use eframe::egui::{self, RichText};
+
+/// Una versione con le sue novità, in italiano e in inglese.
+pub(super) struct Entry {
+    pub version: &'static str,
+    pub it: &'static [&'static str],
+    pub en: &'static [&'static str],
+}
+
+/// Dalla più recente alla più vecchia. Ad ogni versione si aggiunge qui la sua voce.
+pub(super) const ENTRIES: &[Entry] = &[
+    Entry {
+        version: "0.15.0",
+        it: &["Questa finestra: dopo ogni aggiornamento ti mostra le novità. Puoi riaprirla dal pulsante «Novità» in fondo alla pagina."],
+        en: &["This window: after every update it shows you what's new. You can reopen it from the “What's new” button at the bottom of the page."],
+    },
+    Entry {
+        version: "0.14.0",
+        it: &[
+            "Annunci per lo screen reader: Dropall dice quando un download finisce o non riesce, e se vuoi anche l'avanzamento al 25%, 50% e 75%. Si regola nelle Impostazioni.",
+        ],
+        en: &[
+            "Screen reader announcements: Dropall says when a download finishes or fails, and, if you like, its progress at 25%, 50% and 75%. Set it in Settings.",
+        ],
+    },
+    Entry {
+        version: "0.13.1",
+        it: &["I pulsanti di ogni riga dicono a quale download appartengono, e i titoli di pagina sono intestazioni per gli screen reader."],
+        en: &["The buttons in every row say which download they belong to, and page titles are headings for screen readers."],
+    },
+    Entry {
+        version: "0.13.0",
+        it: &[
+            "Più playlist insieme: incolla quanti link vuoi, ognuna va nella sua cartella.",
+            "Tema arancio e nero.",
+            "Gli avvisi di Windows ora mostrano nome e icona di Dropall.",
+        ],
+        en: &[
+            "Several playlists at once: paste as many links as you like, each goes into its own folder.",
+            "Orange and black theme.",
+            "Windows notifications now show the Dropall name and icon.",
+        ],
+    },
+    Entry {
+        version: "0.12.0",
+        it: &[
+            "Nelle Impostazioni trovi cartelle, formato, bitrate (192 kbps), mp3rgain e limite di velocità predefiniti.",
+            "Nella schermata Scarica puoi cambiarli solo per quel download.",
+        ],
+        en: &[
+            "Settings now holds the default folders, format, bitrate (192 kbps), mp3rgain and speed limit.",
+            "On the Download screen you can change them for that download only.",
+        ],
+    },
+    Entry {
+        version: "0.11.0",
+        it: &["Nuovo aspetto: barra laterale con Scarica, Code, Torrent e Impostazioni, e una tabella con una riga per ogni download."],
+        en: &["A new look: a sidebar with Download, Queues, Torrent and Settings, and a table with one row per download."],
+    },
+];
+
+/// Quante versioni mostrare al massimo in una volta.
+const MAX_ENTRIES: usize = 4;
+
+fn parse(v: &str) -> Option<(u32, u32, u32)> {
+    let mut p = v.trim().trim_start_matches('v').split('.');
+    Some((
+        p.next()?.parse().ok()?,
+        p.next()?.parse().ok()?,
+        p.next()?.parse().ok()?,
+    ))
+}
+
+/// Le voci più nuove di `seen` (e non oltre `current`), al massimo `MAX_ENTRIES`.
+/// Con `seen` vuoto o illeggibile mostra le ultime versioni.
+pub(super) fn entries_since<'a>(entries: &'a [Entry], seen: &str, current: &str) -> Vec<&'a Entry> {
+    let seen = parse(seen);
+    let current = parse(current);
+    entries
+        .iter()
+        .filter(|e| {
+            let v = parse(e.version);
+            v.is_some() && seen.is_none_or(|s| v > Some(s)) && current.is_none_or(|c| v <= Some(c))
+        })
+        .take(MAX_ENTRIES)
+        .collect()
+}
+
+/// Va mostrata la finestra? Solo dopo un aggiornamento, a chi ha già accettato le avvertenze.
+pub(super) fn due(seen: &str, current: &str, terms_accepted: bool) -> bool {
+    terms_accepted && seen != current && !entries_since(ENTRIES, seen, current).is_empty()
+}
+
+impl App {
+    pub(super) fn whatsnew_window(&mut self, ctx: &egui::Context) {
+        if !self.show_news || !self.cfg.terms_accepted {
+            return;
+        }
+        let list = entries_since(ENTRIES, &self.news_since, crate::selfupdate::CURRENT);
+        let mut open = true;
+        let mut dismissed = false;
+        egui::Window::new(format!(
+            "{} {}",
+            tr!("Novità di Dropall", "What's new in Dropall"),
+            crate::selfupdate::CURRENT
+        ))
+        .collapsible(false)
+        .resizable(false)
+        .open(&mut open)
+        .default_width(520.0)
+        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        .show(ctx, |ui| {
+            ui.set_max_width(520.0);
+            egui::ScrollArea::vertical()
+                .max_height(340.0)
+                .show(ui, |ui| {
+                    for e in &list {
+                        ui.add_space(4.0);
+                        ui.label(
+                            RichText::new(format!("Dropall {}", e.version))
+                                .strong()
+                                .color(super::ACCENT_TEXT),
+                        );
+                        for line in tr!(e.it, e.en) {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label("•");
+                                ui.label(*line);
+                            });
+                        }
+                    }
+                });
+            ui.add_space(10.0);
+            let label = tr!("Ho capito", "Got it");
+            let r = ui.add(
+                egui::Button::new(RichText::new(label).strong().color(super::ON_ACCENT))
+                    .fill(super::ACCENT)
+                    .min_size(egui::vec2(160.0, 36.0)),
+            );
+            r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+            if r.clicked() {
+                dismissed = true;
+            }
+        });
+        if !open || dismissed {
+            self.show_news = false;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn versions(v: Vec<&Entry>) -> Vec<&str> {
+        v.iter().map(|e| e.version).collect()
+    }
+
+    #[test]
+    fn shows_only_what_is_new_since_the_last_seen_version() {
+        let l = entries_since(ENTRIES, "0.13.0", "0.14.0");
+        assert_eq!(versions(l), ["0.14.0", "0.13.1"]);
+    }
+
+    #[test]
+    fn first_time_shows_the_latest_few_and_never_more_than_the_cap() {
+        let l = entries_since(ENTRIES, "", "0.15.0");
+        assert_eq!(l.len(), MAX_ENTRIES.min(ENTRIES.len()));
+        assert_eq!(l[0].version, "0.15.0");
+    }
+
+    #[test]
+    fn due_only_after_an_update_for_people_who_accepted_the_terms() {
+        assert!(due("0.13.0", "0.14.0", true));
+        assert!(!due("0.15.0", "0.15.0", true));
+        assert!(!due("0.13.0", "0.14.0", false));
+        // una versione senza voci (per esempio una correzione) non apre nulla
+        assert!(!due("0.15.0", "0.15.1", true));
+    }
+
+    #[test]
+    fn every_entry_has_both_languages_and_a_valid_version() {
+        for e in ENTRIES {
+            assert!(parse(e.version).is_some());
+            assert!(!e.it.is_empty() && e.it.len() == e.en.len());
+        }
+    }
+}

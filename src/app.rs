@@ -19,6 +19,7 @@ mod legal;
 mod shell;
 mod table;
 mod torrent_tab;
+mod whatsnew;
 
 // Tema scuro con accento arancione.
 const ACCENT: Color32 = Color32::from_rgb(249, 115, 22);
@@ -224,6 +225,9 @@ pub struct App {
     quit_requested: bool,
     show_licenses: bool,
     show_legal: bool,
+    /// finestra delle novità, e dalla versione da cui elencarle (vuoto = le ultime)
+    show_news: bool,
+    news_since: String,
     /// la finestra è il promemoria periodico, non una consultazione volontaria
     legal_reminder: bool,
     blocklist_status: String,
@@ -270,6 +274,10 @@ impl App {
         let (tx, rx) = channel();
         let mut cfg = Config::load();
         cfg.launch_count = cfg.launch_count.saturating_add(1);
+        // dopo un aggiornamento si mostrano le novità; chi installa per la prima volta non le vede
+        let news_since = cfg.last_seen_version.clone();
+        let show_news = whatsnew::due(&news_since, selfupdate::CURRENT, cfg.terms_accepted);
+        cfg.last_seen_version = selfupdate::CURRENT.to_string();
         cfg.save();
         let legal_due = legal::reminder_due(cfg.terms_accepted, cfg.launch_count);
         let dm = {
@@ -307,6 +315,8 @@ impl App {
             quit_requested: false,
             show_licenses: false,
             show_legal: legal_due,
+            show_news,
+            news_since,
             legal_reminder: legal_due,
             blocklist_status: String::new(),
             blocklist_busy: false,
@@ -704,6 +714,7 @@ impl eframe::App for App {
         self.handle_dropped_files(ctx);
         self.licenses_window(ctx);
         self.legal_window(ctx);
+        self.whatsnew_window(ctx);
         // le velocità e le percentuali dei torrent si aggiornano anche senza input
         if self.hub.is_running() {
             ctx.request_repaint_after(std::time::Duration::from_millis(500));

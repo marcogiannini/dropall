@@ -61,6 +61,8 @@ pub struct Config {
     pub norm_clip: bool,
     /// annunci per lo screen reader: 0 spenti, 1 solo fine ed errori, 2 anche l'avanzamento
     pub sr_announce: u8,
+    /// ultima versione di cui l'utente ha visto le novità
+    pub last_seen_version: String,
 }
 
 impl Default for Config {
@@ -88,6 +90,7 @@ impl Default for Config {
             norm_album: false,
             norm_clip: true,
             sr_announce: 1,
+            last_seen_version: String::new(),
             dm_connections: 8,
             speed_limit_kbps: 0,
             out_dir,
