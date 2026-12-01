@@ -250,6 +250,10 @@ pub struct App {
     jobs: Vec<JobUi>,
     next_id: usize,
     running: bool,
+    /// elenchi di video e musica in attesa che finisca quello in corso, con le opzioni di ciascuno
+    media_queue: std::collections::VecDeque<(Vec<String>, Config)>,
+    /// riga della coda da togliere (la lista si disegna con &self)
+    unqueue: std::cell::Cell<Option<usize>>,
     cancel: Arc<AtomicBool>,
     log: Vec<String>,
     update: UpdateUi,
@@ -337,6 +341,8 @@ impl App {
             jobs: Vec::new(),
             next_id: 0,
             running: false,
+            media_queue: std::collections::VecDeque::new(),
+            unqueue: std::cell::Cell::new(None),
             cancel: Arc::new(AtomicBool::new(false)),
             log: Vec::new(),
             update: UpdateUi::None,
@@ -502,6 +508,17 @@ impl App {
             ));
             return;
         }
+        let cfg = self.dl.clone();
+        if self.running {
+            // un altro elenco è in corso: questo parte appena finisce
+            self.media_queue.push_back((inputs, cfg));
+            return;
+        }
+        self.begin_batch(ctx, inputs, cfg);
+    }
+
+    /// Avvia un elenco di video e musica con le sue opzioni.
+    fn begin_batch(&mut self, ctx: &egui::Context, inputs: Vec<String>, cfg: Config) {
         self.jobs.clear();
         self.running = true;
         self.cancel.store(false, Ordering::Relaxed);
@@ -514,7 +531,7 @@ impl App {
         };
         let send = self.sender(ctx);
         let emit: Emit = Arc::new(move |e| send(Msg::Dl(e)));
-        let (cfg, cancel, base) = (self.dl.clone(), self.cancel.clone(), self.next_id);
+        let (cancel, base) = (self.cancel.clone(), self.next_id);
         thread::spawn(move || downloader::run(inputs, cfg, toolset, base, emit, cancel));
     }
 
@@ -597,7 +614,7 @@ impl App {
             Msg::UpdateDone(Ok(())) => {
                 // aggiornamento partito da solo all'avvio: si riavvia da sé, a meno che
                 // nel frattempo non sia iniziato un download
-                if self.update_auto && !self.running {
+                if self.update_auto && !self.running && self.media_queue.is_empty() {
                     self.cfg.save();
                     selfupdate::restart();
                 }
@@ -660,7 +677,12 @@ impl App {
                         j.detail = detail;
                     }
                 }
-                Event::Finished => self.running = false,
+                Event::Finished => {
+                    self.running = false;
+                    if let Some((inputs, cfg)) = self.media_queue.pop_front() {
+                        self.begin_batch(ctx, inputs, cfg);
+                    }
+                }
             },
         }
     }
@@ -677,6 +699,11 @@ impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         while let Ok(m) = self.rx.try_recv() {
             self.handle(m, ctx);
+        }
+        if let Some(n) = self.unqueue.take() {
+            if n < self.media_queue.len() {
+                self.media_queue.remove(n);
+            }
         }
         self.poll_incoming(ctx);
         self.poll_tray(ctx);
@@ -1349,6 +1376,31 @@ impl App {
         }
     }
 
+    /// Elenchi in attesa: una riga per link, con il pulsante per toglierli dalla coda.
+    fn queued_rows(&self, ui: &mut egui::Ui) {
+        let weak = ui.visuals().weak_text_color();
+        for (n, (inputs, _)) in self.media_queue.iter().enumerate() {
+            for (k, link) in inputs.iter().enumerate() {
+                let row = table::Row {
+                    name: link.clone(),
+                    kind: home::Kind::Media,
+                    size: String::new(),
+                    speed: String::new(),
+                    status: tr!("In coda", "Queued").to_string(),
+                    status_color: weak,
+                    fraction: None,
+                    detail: String::new(),
+                    detail_color: None,
+                };
+                table::row(ui, &row, |ui| {
+                    if k == 0 && table::primary(ui, tr!("Togli", "Remove"), false) {
+                        self.unqueue.set(Some(n));
+                    }
+                });
+            }
+        }
+    }
+
     /// Controlla se qualche download è appena finito e, se l'utente vuole, lo dice con un avviso di sistema.
     fn poll_finished(&mut self) {
         use crate::notify::Phase;
@@ -1694,7 +1746,10 @@ impl App {
         let Some(tray) = self.tray.as_mut() else {
             return;
         };
-        let busy = self.running || self.dm.any_active() || self.hub.any_active();
+        let busy = self.running
+            || !self.media_queue.is_empty()
+            || self.dm.any_active()
+            || self.hub.any_active();
         tray.set_status(busy);
         for ev in tray.events() {
             match ev {

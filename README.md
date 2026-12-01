@@ -34,6 +34,7 @@ It runs on **Windows, Linux and macOS**, it is small and lightweight (the Linux 
 ## What's new
 
 - **Keyboard shortcuts and a clearer start.** Ctrl+1…4 switch between the pages and Ctrl+Enter starts the download; when you change page, focus moves to its start, so keyboard and screen reader users know where they are. Under the link box a line always shows where and how the download will go (folder, format, speed limit), with a *Change* button to adjust it right there.
+- **Video queue.** Add new playlists and video links while another list is still downloading: they wait as *Queued*, start by themselves one after another, and can be removed from the queue.
 - **What's new after every update.** After Dropall updates itself, a window lists what changed since the version you last used. You can reopen it any time from the *What's new* button at the bottom of the page.
 - **Announcements for screen readers.** Dropall now says out loud, through the screen reader, when a download finishes or fails, without you having to move to its row. In *Settings* you can choose: off, finished and errors only (the default), or also progress at 25%, 50% and 75%.
 - **Clearer for screen readers.** The buttons in every row of the lists now say which download they belong to (“Pause: film-in-hd.mkv”, “More: film-in-hd.mkv”) instead of just “Pause” and “More”, and each page title is announced as a heading.

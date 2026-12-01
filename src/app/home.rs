@@ -332,7 +332,7 @@ impl App {
             // pulsante principale
             ui.add_space(4.0);
             let ready = self.tools.ytdlp.is_some() && !self.tools.busy;
-            let media_blocked = has_media && (!ready || self.running);
+            let media_blocked = has_media && !ready;
             let enabled = has_input && !media_blocked && self.cfg.terms_accepted;
             ui.horizontal(|ui| {
                 let (fill, text) = if enabled {
@@ -357,13 +357,14 @@ impl App {
                     self.submit(ctx);
                 }
                 if has_media && self.running {
+                    let weak_hint = ui.visuals().weak_text_color();
                     ui.label(
                         RichText::new(tr!(
-                            "Un download di video è già in corso: aspetta che finisca o annullalo.",
-                            "A video download is already running: wait for it to finish or cancel it."
+                            "Un elenco è già in corso: questo si aggiunge alla coda e parte dopo.",
+                            "A list is already running: this one joins the queue and starts after it."
                         ))
                         .small()
-                        .color(WARN),
+                        .color(weak_hint),
                     );
                 }
             });
@@ -689,6 +690,10 @@ impl App {
             .filter(|j| wanted(super::job_class(j.state)))
             .count();
         self.queue(ui, &wanted);
+        if wanted(Class::Active) {
+            self.queued_rows(ui);
+            shown += self.media_queue.iter().map(|(i, _)| i.len()).sum::<usize>();
+        }
         for it in tors.iter().filter(|t| {
             wanted(match t.state {
                 TState::Finished | TState::Seeding => Class::Done,

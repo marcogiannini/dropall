@@ -14,6 +14,11 @@ pub(super) struct Entry {
 /// Dalla più recente alla più vecchia. Ad ogni versione si aggiunge qui la sua voce.
 pub(super) const ENTRIES: &[Entry] = &[
     Entry {
+        version: "0.17.0",
+        it: &["Puoi aggiungere nuove playlist e link di video mentre un altro elenco è in corso: restano «In coda» e partono da soli, uno dopo l'altro. Dalla riga in coda puoi toglierli."],
+        en: &["You can add new playlists and video links while another list is running: they wait as “Queued” and start on their own, one after another. You can remove them from the queue."],
+    },
+    Entry {
         version: "0.16.0",
         it: &[
             "Tastiera: Ctrl+1…4 per cambiare pagina, Ctrl+Invio per scaricare. Cambiando pagina il focus va all'inizio della nuova pagina.",
@@ -178,18 +183,18 @@ mod tests {
 
     #[test]
     fn first_time_shows_the_latest_few_and_never_more_than_the_cap() {
-        let l = entries_since(ENTRIES, "", "0.16.0");
+        let l = entries_since(ENTRIES, "", "0.17.0");
         assert_eq!(l.len(), MAX_ENTRIES.min(ENTRIES.len()));
-        assert_eq!(l[0].version, "0.16.0");
+        assert_eq!(l[0].version, "0.17.0");
     }
 
     #[test]
     fn due_only_after_an_update_for_people_who_accepted_the_terms() {
         assert!(due("0.13.0", "0.14.0", true));
-        assert!(!due("0.16.0", "0.16.0", true));
+        assert!(!due("0.17.0", "0.17.0", true));
         assert!(!due("0.13.0", "0.14.0", false));
         // una versione senza voci (per esempio una correzione) non apre nulla
-        assert!(!due("0.16.0", "0.16.1", true));
+        assert!(!due("0.17.0", "0.17.1", true));
     }
 
     #[test]
