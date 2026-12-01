@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Elenco dei download a tabella: una riga per download, con colonne allineate
-//! (nome, tipo, dimensione, velocità, stato) e, a destra, l'azione principale e il menu «Altro».
-//! Una sottile linea arancione in fondo alla riga mostra l'avanzamento.
+//! Elenco dei download «a bussola»: a sinistra una voce compatta per download (nome, stato,
+//! sottile barra di avanzamento), a destra la scheda di dettaglio di quello scelto con velocità,
+//! dimensione e comandi (azione principale e menu «Altro»).
 use super::home::Kind;
 use super::{ACCENT, LINE, SIDE_BG};
 use crate::tr;
@@ -24,10 +24,6 @@ fn row_label(action: &str) -> String {
     })
 }
 
-const GAP: f32 = 10.0;
-const PAD: i8 = 14;
-const CELL_H: f32 = 40.0;
-
 /// Cosa mostra una riga. I colori da soli non bastano: lo stato è sempre scritto a parole.
 pub(super) struct Row {
     pub name: String,
@@ -43,60 +39,6 @@ pub(super) struct Row {
     pub detail_color: Option<Color32>,
 }
 
-/// Larghezze delle colonne fisse (0 = colonna nascosta perché la finestra è stretta).
-struct Cols {
-    kind: f32,
-    size: f32,
-    speed: f32,
-    status: f32,
-    actions: f32,
-}
-
-impl Cols {
-    fn for_width(avail: f32) -> Self {
-        Self {
-            kind: if avail >= 640.0 { 84.0 } else { 0.0 },
-            size: if avail >= 740.0 { 76.0 } else { 0.0 },
-            speed: if avail >= 740.0 { 80.0 } else { 0.0 },
-            status: 132.0,
-            actions: 128.0,
-        }
-    }
-
-    fn visible(&self) -> usize {
-        [self.kind, self.size, self.speed, self.status, self.actions]
-            .iter()
-            .filter(|w| **w > 0.0)
-            .count()
-    }
-
-    fn fixed(&self) -> f32 {
-        self.kind + self.size + self.speed + self.status + self.actions
-    }
-
-    fn name_width(&self, avail: f32) -> f32 {
-        (avail - self.fixed() - GAP * self.visible() as f32).max(90.0)
-    }
-}
-
-fn cell<R>(
-    ui: &mut egui::Ui,
-    width: f32,
-    layout: Layout,
-    add: impl FnOnce(&mut egui::Ui) -> R,
-) -> Option<R> {
-    if width <= 0.0 {
-        return None;
-    }
-    Some(
-        ui.allocate_ui_with_layout(egui::vec2(width, CELL_H), layout, |ui| {
-            ui.set_width(width);
-            add(ui)
-        })
-        .inner,
-    )
-}
-
 /// Contenitore della tabella: sfondo scuro, bordo sottile, angoli arrotondati.
 pub(super) fn table(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::new()
@@ -110,119 +52,219 @@ pub(super) fn table(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
         });
 }
 
-/// Titoli delle colonne.
-pub(super) fn header(ui: &mut egui::Ui) {
-    let weak = ui.visuals().weak_text_color();
-    let r = egui::Frame::new()
-        .inner_margin(egui::Margin::symmetric(PAD, 8))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            let avail = ui.available_width();
-            let c = Cols::for_width(avail);
-            let name_w = c.name_width(avail);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = GAP;
-                let title = |t: &str| RichText::new(t).small().color(weak);
-                let left = Layout::left_to_right(Align::Center);
-                let right = Layout::right_to_left(Align::Center);
-                let h = |ui: &mut egui::Ui, w: f32, l: Layout, t: &str| {
-                    if w > 0.0 {
-                        ui.allocate_ui_with_layout(egui::vec2(w, 16.0), l, |ui| {
-                            ui.set_width(w);
-                            ui.label(title(t));
-                        });
-                    }
-                };
-                h(ui, name_w, left, tr!("Nome", "Name"));
-                h(ui, c.kind, left, tr!("Tipo", "Type"));
-                h(ui, c.size, right, tr!("Dimensione", "Size"));
-                h(ui, c.speed, right, tr!("Velocità", "Speed"));
-                h(ui, c.status, left, tr!("Stato", "Status"));
-            });
-        });
-    let rect = r.response.rect;
-    ui.painter().hline(
-        rect.x_range(),
-        rect.bottom() - 0.5,
-        egui::Stroke::new(1.0, LINE),
-    );
+/// Come si disegna una riga: voce compatta dell'elenco, oppure scheda di dettaglio.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Mode {
+    List,
+    Detail,
 }
 
-/// Una riga. `actions` disegna i comandi a destra, dall'ultimo al primo
+thread_local! {
+    static MODE: std::cell::Cell<Mode> = const { std::cell::Cell::new(Mode::List) };
+    /// la voce scelta nell'elenco (tipo + nome)
+    static SEL: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+    /// le voci viste nell'ultimo disegno dell'elenco, per scegliere la prima se la scelta sparisce
+    static KEYS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+pub(super) fn set_mode(m: Mode) {
+    MODE.with(|c| c.set(m));
+}
+
+/// Da chiamare prima di disegnare l'elenco.
+pub(super) fn begin_list() {
+    KEYS.with(|k| k.borrow_mut().clear());
+}
+
+/// Da chiamare dopo l'elenco: se la voce scelta non c'è più, si sceglie la prima.
+/// Restituisce true se la scelta è cambiata (serve ridisegnare).
+pub(super) fn settle_selection() -> bool {
+    KEYS.with(|k| {
+        let k = k.borrow();
+        SEL.with(|s| {
+            let mut s = s.borrow_mut();
+            if k.contains(&s) {
+                return false;
+            }
+            let first = k.first().cloned().unwrap_or_default();
+            let changed = *s != first;
+            *s = first;
+            changed
+        })
+    })
+}
+
+fn key_of(r: &Row) -> String {
+    format!("{}\u{1}{}", r.kind.short(), r.name)
+}
+
+/// Una riga. `actions` disegna i comandi nella scheda di dettaglio, dall'ultimo al primo
 /// (il layout va da destra a sinistra): di solito prima il menu «Altro», poi l'azione principale.
 pub(super) fn row(ui: &mut egui::Ui, r: &Row, actions: impl FnOnce(&mut egui::Ui)) {
+    let key = key_of(r);
+    match MODE.with(|c| c.get()) {
+        Mode::List => list_item(ui, r, key),
+        Mode::Detail => {
+            if SEL.with(|s| *s.borrow() == key) {
+                detail(ui, r, actions);
+            }
+        }
+    }
+}
+
+/// Voce compatta: nome, stato e una sottile barra di avanzamento.
+fn list_item(ui: &mut egui::Ui, r: &Row, key: String) {
+    KEYS.with(|k| k.borrow_mut().push(key.clone()));
+    let selected = SEL.with(|s| *s.borrow() == key);
     let weak = ui.visuals().weak_text_color();
-    let framed = egui::Frame::new()
-        .inner_margin(egui::Margin::symmetric(PAD, 9))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            let avail = ui.available_width();
-            let c = Cols::for_width(avail);
-            let name_w = c.name_width(avail);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = GAP;
-                cell(ui, name_w, Layout::top_down(Align::Min), |ui| {
-                    // centra il blocco nella cella: una riga di testo alta circa 20, con il dettaglio 36
-                    ui.add_space(if r.detail.is_empty() { 10.0 } else { 2.0 });
-                    let l = ui.add(egui::Label::new(RichText::new(&r.name).strong()).truncate());
-                    l.widget_info(|| {
-                        egui::WidgetInfo::labeled(
-                            egui::Role::Label,
-                            true,
-                            format!("{}: {}", r.name, r.status),
-                        )
-                    });
-                    if !r.detail.is_empty() {
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(&r.detail)
-                                    .small()
-                                    .color(r.detail_color.unwrap_or(weak)),
-                            )
-                            .truncate(),
-                        );
-                    }
-                });
-                cell(ui, c.kind, Layout::left_to_right(Align::Center), |ui| {
-                    ui.label(RichText::new(r.kind.short()).color(weak));
-                });
-                cell(ui, c.size, Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(RichText::new(&r.size).color(weak));
-                });
-                cell(ui, c.speed, Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(&r.speed);
-                });
-                cell(ui, c.status, Layout::left_to_right(Align::Center), |ui| {
-                    ui.add(
-                        egui::Label::new(RichText::new(&r.status).strong().color(r.status_color))
-                            .truncate(),
-                    );
-                });
-                ROW_NAME.with(|n| *n.borrow_mut() = r.name.clone());
-                cell(ui, c.actions, Layout::right_to_left(Align::Center), actions);
-                ROW_NAME.with(|n| n.borrow_mut().clear());
-            });
-        });
-    let rect = framed.response.rect;
+    let (rect, resp) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 54.0), egui::Sense::click());
+    resp.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::Role::Button,
+            true,
+            selected,
+            format!("{}: {}", r.name, r.status),
+        )
+    });
+    if resp.clicked() {
+        SEL.with(|s| *s.borrow_mut() = key);
+    }
     let p = ui.painter();
-    p.hline(
-        rect.x_range(),
-        rect.bottom() - 0.5,
-        egui::Stroke::new(1.0, LINE),
-    );
+    if selected {
+        p.rect_filled(
+            rect.shrink2(egui::vec2(2.0, 1.0)),
+            8,
+            Color32::from_rgb(28, 18, 9),
+        );
+        p.rect_stroke(
+            rect.shrink2(egui::vec2(2.0, 1.0)),
+            8,
+            egui::Stroke::new(1.0, ACCENT),
+            egui::StrokeKind::Inside,
+        );
+    } else if resp.hovered() {
+        p.rect_filled(
+            rect.shrink2(egui::vec2(2.0, 1.0)),
+            8,
+            Color32::from_rgb(24, 24, 24),
+        );
+    }
+    if resp.has_focus() {
+        p.rect_stroke(
+            rect.shrink(1.0),
+            8,
+            egui::Stroke::new(2.0, super::ACCENT_TEXT),
+            egui::StrokeKind::Inside,
+        );
+    }
+    let inner = rect.shrink2(egui::vec2(12.0, 7.0));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        ui.add(
+            egui::Label::new(RichText::new(&r.name).strong())
+                .truncate()
+                .selectable(false),
+        );
+        let line = if r.kind.short().is_empty() {
+            r.status.clone()
+        } else {
+            format!("{} · {}", r.kind.short(), r.status)
+        };
+        ui.add(
+            egui::Label::new(
+                RichText::new(line)
+                    .small()
+                    .color(if r.status_color == weak {
+                        weak
+                    } else {
+                        r.status_color
+                    }),
+            )
+            .truncate()
+            .selectable(false),
+        );
+    });
     if let Some(f) = r.fraction {
-        let w = rect.width() * f.clamp(0.0, 1.0);
+        let w = (rect.width() - 24.0) * f.clamp(0.0, 1.0);
         if w > 0.5 {
-            p.rect_filled(
+            ui.painter().rect_filled(
                 egui::Rect::from_min_size(
-                    egui::pos2(rect.left(), rect.bottom() - 3.0),
+                    egui::pos2(rect.left() + 12.0, rect.bottom() - 6.0),
                     egui::vec2(w, 3.0),
                 ),
-                0,
+                2,
                 ACCENT,
             );
         }
     }
+}
+
+/// Scheda di dettaglio del download scelto, con i suoi comandi.
+fn detail(ui: &mut egui::Ui, r: &Row, actions: impl FnOnce(&mut egui::Ui)) {
+    let weak = ui.visuals().weak_text_color();
+    egui::Frame::new()
+        .fill(SIDE_BG)
+        .stroke(egui::Stroke::new(1.0, LINE))
+        .corner_radius(12)
+        .inner_margin(egui::Margin::symmetric(22, 20))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 10.0;
+            ui.label(RichText::new(r.kind.short()).color(super::ACCENT_TEXT));
+            ui.add(egui::Label::new(RichText::new(&r.name).size(24.0).strong()).wrap());
+            ui.label(
+                RichText::new(&r.status)
+                    .size(16.0)
+                    .strong()
+                    .color(r.status_color),
+            );
+            if let Some(f) = r.fraction {
+                ui.add(
+                    egui::ProgressBar::new(f.clamp(0.0, 1.0))
+                        .desired_height(12.0)
+                        .fill(ACCENT)
+                        .corner_radius(6),
+                );
+            }
+            let tiles: Vec<(&str, &str)> = [
+                (tr!("Velocità", "Speed"), r.speed.as_str()),
+                (tr!("Dimensione", "Size"), r.size.as_str()),
+            ]
+            .into_iter()
+            .filter(|(_, v)| !v.is_empty())
+            .collect();
+            if !tiles.is_empty() {
+                ui.horizontal(|ui| {
+                    for (label, value) in tiles {
+                        egui::Frame::new()
+                            .stroke(egui::Stroke::new(1.0, LINE))
+                            .corner_radius(8)
+                            .inner_margin(egui::Margin::symmetric(14, 10))
+                            .show(ui, |ui| {
+                                ui.set_min_width(110.0);
+                                ui.vertical(|ui| {
+                                    ui.spacing_mut().item_spacing.y = 2.0;
+                                    ui.label(RichText::new(label).small().color(weak));
+                                    ui.label(RichText::new(value).size(18.0).strong());
+                                });
+                            });
+                    }
+                });
+            }
+            if !r.detail.is_empty() && r.detail != r.status {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(&r.detail).color(r.detail_color.unwrap_or(weak)),
+                    )
+                    .wrap(),
+                );
+            }
+            ui.add_space(4.0);
+            ROW_NAME.with(|n| *n.borrow_mut() = r.name.clone());
+            ui.with_layout(Layout::right_to_left(Align::Center), actions);
+            ROW_NAME.with(|n| n.borrow_mut().clear());
+        });
 }
 
 /// Pulsante principale di una riga: pieno e arancione quando è l'azione consigliata.

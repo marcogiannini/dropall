@@ -9,6 +9,7 @@ Videos, music, files and torrents: paste a link, press a button, and Dropall doe
 </p>
 
 ### What's new
+- **A new download list, “Compass”.** A compact list on the left, and on the right the details of the selected download (status, speed, size) with its buttons. You can pick a download from the keyboard too, and on narrow windows the details move below the list.
 - **Video queue.** You can add new playlists and video links while another list is still downloading: they wait as *Queued*, start by themselves one after another, and can be removed from the queue.
 - **Keyboard shortcuts and a clearer start.** Ctrl+1…4 switch between the pages and Ctrl+Enter starts the download; when you change page, focus moves to its start, so keyboard and screen reader users know where they are. Under the link box a line always shows where and how the download will go (folder, format, speed limit), with a *Change* button to adjust it right there.
 - **What's new after every update.** After Dropall updates itself, a window lists what changed since the version you last used. You can reopen it any time from the *What's new* button at the bottom of the page.

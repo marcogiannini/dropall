@@ -595,6 +595,59 @@ impl App {
             return;
         }
 
+        let avail = ui.available_width();
+        let wide = avail >= 760.0;
+        let gap = 16.0;
+        let left_w = if wide { 360.0 } else { avail };
+        let right_w = if wide { avail - left_w - gap } else { avail };
+        super::table::begin_list();
+        super::table::set_mode(super::table::Mode::List);
+        let detail = |this: &mut Self, ui: &mut egui::Ui| {
+            super::table::set_mode(super::table::Mode::Detail);
+            this.rows(ui, &snap, &tors, |_| true);
+            super::table::set_mode(super::table::Mode::List);
+        };
+        if wide {
+            ui.horizontal_top(|ui| {
+                ui.allocate_ui_with_layout(
+                    egui::vec2(left_w, 0.0),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        ui.set_width(left_w);
+                        self.master_list(ui, &snap, &tors, (active, done, failed));
+                    },
+                );
+                ui.add_space(gap);
+                if super::table::settle_selection() {
+                    ui.ctx().request_repaint();
+                }
+                ui.allocate_ui_with_layout(
+                    egui::vec2(right_w, 0.0),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        ui.set_width(right_w);
+                        detail(self, ui);
+                    },
+                );
+            });
+        } else {
+            self.master_list(ui, &snap, &tors, (active, done, failed));
+            if super::table::settle_selection() {
+                ui.ctx().request_repaint();
+            }
+            ui.add_space(12.0);
+            detail(self, ui);
+        }
+    }
+
+    /// Colonna dell'elenco: «In corso» e storico con i filtri.
+    fn master_list(
+        &mut self,
+        ui: &mut egui::Ui,
+        snap: &crate::dm::Snapshot,
+        tors: &[crate::torrent::TorrentItem],
+        (active, done, failed): (usize, usize, usize),
+    ) {
         // 1. avanzamento: subito sotto il pulsante Scarica
         ui.horizontal(|ui| {
             ui.label(
@@ -619,8 +672,7 @@ impl App {
             );
         } else {
             super::table::table(ui, |ui| {
-                super::table::header(ui);
-                self.rows(ui, &snap, &tors, |c| c == Class::Active);
+                self.rows(ui, snap, tors, |c| c == Class::Active);
             });
         }
         ui.add_space(16.0);
@@ -642,15 +694,15 @@ impl App {
                     self.home.filter = f;
                 }
             }
-            ui.label(
-                RichText::new(tr!(
-                    "Puoi trascinare qui anche i file .torrent.",
-                    "You can also drag .torrent files here."
-                ))
-                .small()
-                .color(ui.visuals().weak_text_color()),
-            );
         });
+        ui.label(
+            RichText::new(tr!(
+                "Puoi trascinare qui anche i file .torrent.",
+                "You can also drag .torrent files here."
+            ))
+            .small()
+            .color(ui.visuals().weak_text_color()),
+        );
         ui.add_space(8.0);
         let filter = self.home.filter;
         let in_history = match filter {
@@ -669,8 +721,7 @@ impl App {
             );
         } else {
             super::table::table(ui, |ui| {
-                super::table::header(ui);
-                self.rows(ui, &snap, &tors, |c| filter.accepts(c));
+                self.rows(ui, snap, tors, |c| filter.accepts(c));
             });
         }
     }

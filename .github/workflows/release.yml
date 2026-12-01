@@ -9,8 +9,6 @@ name: Release
 #     nuova versione (es. 0.2.0). Il workflow aggiorna Cargo.toml, crea il tag
 #     v0.2.0, compila tutto e pubblica la release.
 #  2. DA TAG: alza `version` in Cargo.toml, poi `git tag v0.2.0 && git push --tags`.
-#  AUTOMATICO: il workflow "Auto release" avvia il punto 1 da solo a ogni push su main
-#     che alza `version` in Cargo.toml (se il tag non esiste ancora).
 #  3. SOLO PROVA: Run workflow lasciando vuoto il campo versione. Compila tutto e
 #     lascia i file in "Artifacts" senza pubblicare nulla.
 on:
