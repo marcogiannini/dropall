@@ -9,6 +9,7 @@ Videos, music, files and torrents: paste a link, press a button, and Dropall doe
 </p>
 
 ### What's new
+- **Download in three steps.** The Download page now guides you: paste the link, choose what you want (just the music, the video or something else), choose the folder, then press one big button. On wide windows a *Downloading* panel on the right shows what is running.
 - **A new download list, “Compass”.** A compact list on the left, and on the right the details of the selected download (status, speed, size) with its buttons. You can pick a download from the keyboard too, and on narrow windows the details move below the list.
 - **Video queue.** You can add new playlists and video links while another list is still downloading: they wait as *Queued*, start by themselves one after another, and can be removed from the queue.
 - **Keyboard shortcuts and a clearer start.** Ctrl+1…4 switch between the pages and Ctrl+Enter starts the download; when you change page, focus moves to its start, so keyboard and screen reader users know where they are. Under the link box a line always shows where and how the download will go (folder, format, speed limit), with a *Change* button to adjust it right there.
@@ -48,8 +49,8 @@ Videos, music, files and torrents: paste a link, press a button, and Dropall doe
 
 <table>
   <tr>
-    <td><img src="https://raw.githubusercontent.com/marcogiannini/dropall/main/docs/screenshots/en-home.png" alt="One list with all downloads" width="100%"></td>
-    <td><img src="https://raw.githubusercontent.com/marcogiannini/dropall/main/docs/screenshots/en-link.png" alt="Paste a link, see its options" width="100%"></td>
+    <td><img src="https://raw.githubusercontent.com/marcogiannini/dropall/main/docs/screenshots/en-home.png" alt="Downloads: list and details" width="100%"></td>
+    <td><img src="https://raw.githubusercontent.com/marcogiannini/dropall/main/docs/screenshots/en-link.png" alt="Three steps: link, format, folder" width="100%"></td>
     <td><img src="https://raw.githubusercontent.com/marcogiannini/dropall/main/docs/screenshots/en-settings.png" alt="Settings" width="100%"></td>
   </tr>
 </table>

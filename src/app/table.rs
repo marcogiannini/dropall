@@ -159,7 +159,13 @@ fn list_item(ui: &mut egui::Ui, r: &Row, key: String) {
         );
     }
     let inner = rect.shrink2(egui::vec2(12.0, 7.0));
-    ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
+    {
+        let mut ui = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(inner)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        let ui = &mut ui;
         ui.spacing_mut().item_spacing.y = 2.0;
         ui.add(
             egui::Label::new(RichText::new(&r.name).strong())
@@ -184,7 +190,7 @@ fn list_item(ui: &mut egui::Ui, r: &Row, key: String) {
             .truncate()
             .selectable(false),
         );
-    });
+    }
     if let Some(f) = r.fraction {
         let w = (rect.width() - 24.0) * f.clamp(0.0, 1.0);
         if w > 0.5 {

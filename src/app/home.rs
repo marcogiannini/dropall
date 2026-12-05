@@ -160,39 +160,136 @@ impl App {
             });
             ui.add_space(8.0);
         }
-        self.smart_card(ui, ctx);
+        let active = self.active_glance();
+        let avail = ui.available_width();
+        if avail >= 900.0 && !active.is_empty() {
+            let side_w = 290.0;
+            let gap = 18.0;
+            ui.horizontal_top(|ui| {
+                ui.allocate_ui_with_layout(
+                    egui::vec2(avail - side_w - gap, 0.0),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        ui.set_width(avail - side_w - gap);
+                        self.smart_card(ui, ctx);
+                    },
+                );
+                ui.add_space(gap);
+                ui.allocate_ui_with_layout(
+                    egui::vec2(side_w, 0.0),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        ui.set_width(side_w);
+                        glance_panel(ui, &active);
+                    },
+                );
+            });
+        } else {
+            self.smart_card(ui, ctx);
+        }
         ui.add_space(10.0);
         self.list_section(ui);
     }
 
-    /// «Video e musica in /cartella · MP3 192 kbps · senza limite»: cosa succede se premi Scarica.
-    fn summary_line(&self) -> String {
-        let d = &self.dl;
-        let format = if d.mode == crate::config::Mode::Audio {
-            if matches!(d.audio_format.as_str(), "flac" | "wav") {
-                super::label_of(&super::AUDIO_FORMATS, &d.audio_format).to_string()
-            } else {
-                format!(
-                    "{} {} kbps",
-                    super::label_of(&super::AUDIO_FORMATS, &d.audio_format),
-                    d.audio_bitrate
-                )
+    /// I download in corso (massimo tutti): nome, avanzamento da 0 a 1 e stato a parole.
+    fn active_glance(&self) -> Vec<(String, f32, String)> {
+        let mut v: Vec<(String, f32, String)> = Vec::new();
+        for j in &self.jobs {
+            if super::job_class(j.state) == Class::Active && j.state == super::JobState::Running {
+                v.push((
+                    j.label.clone(),
+                    j.pct.clamp(0.0, 1.0),
+                    format!("{}%", (j.pct.clamp(0.0, 1.0) * 100.0).floor() as u32),
+                ));
             }
+        }
+        for it in self.dm.snapshot().items.iter() {
+            if it.state == State::Downloading {
+                v.push((
+                    it.file_name.clone(),
+                    it.fraction(),
+                    format!("{}%", (it.fraction() * 100.0).floor() as u32),
+                ));
+            }
+        }
+        for t in self.hub.snapshot().iter() {
+            if t.state == TState::Downloading {
+                let name = if t.name.is_empty() {
+                    t.hash.clone()
+                } else {
+                    t.name.clone()
+                };
+                v.push((
+                    name,
+                    t.fraction(),
+                    format!("{}%", (t.fraction() * 100.0).floor() as u32),
+                ));
+            }
+        }
+        v
+    }
+
+    /// Le tre scelte del passo 2: musica, video, o «Altro» (apre le opzioni complete).
+    fn format_tiles(&mut self, ui: &mut egui::Ui) {
+        use crate::config::Mode;
+        let d = &self.dl;
+        let audio_sub = if matches!(d.audio_format.as_str(), "flac" | "wav") {
+            super::label_of(&super::AUDIO_FORMATS, &d.audio_format).to_string()
         } else {
-            format!("Video {}", d.video_container.to_uppercase())
+            format!(
+                "{}, {} kbps",
+                super::label_of(&super::AUDIO_FORMATS, &d.audio_format),
+                d.audio_bitrate
+            )
         };
-        let limit = if d.speed_limit_kbps > 0 {
-            format!("{} KB/s", d.speed_limit_kbps)
-        } else {
-            tr!("senza limite di velocità", "no speed limit").to_string()
-        };
-        format!(
-            "{} {} · {} · {}",
-            tr!("Video e musica in", "Video and music in"),
-            d.out_dir.display(),
-            format,
-            limit
-        )
+        let video_sub = d.video_container.to_uppercase();
+        let mode = d.mode;
+        let more = self.home.show_options;
+        let gap = 10.0;
+        let w = ((ui.available_width() - 2.0 * gap) / 3.0).max(120.0);
+        let mut pick = None;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            if tile(
+                ui,
+                w,
+                mode == Mode::Audio && !more,
+                tr!("Solo la musica", "Just the music"),
+                &audio_sub,
+            ) {
+                pick = Some(0);
+            }
+            if tile(
+                ui,
+                w,
+                mode == Mode::Video && !more,
+                tr!("Il video", "The video"),
+                &video_sub,
+            ) {
+                pick = Some(1);
+            }
+            if tile(
+                ui,
+                w,
+                more,
+                tr!("Altro", "Something else"),
+                tr!("Scelgo io formato e qualità", "I choose format and quality"),
+            ) {
+                pick = Some(2);
+            }
+        });
+        match pick {
+            Some(0) => {
+                self.dl.mode = Mode::Audio;
+                self.home.show_options = false;
+            }
+            Some(1) => {
+                self.dl.mode = Mode::Video;
+                self.home.show_options = false;
+            }
+            Some(2) => self.home.show_options = !self.home.show_options,
+            _ => {}
+        }
     }
 
     fn kind_of(&self, line: &str) -> Kind {
@@ -215,14 +312,14 @@ impl App {
         card(ui, |ui| {
             let mut label_id = None;
             ui.horizontal(|ui| {
-                label_id = Some(
-                    ui.label(
-                        RichText::new(tr!("Incolla un link", "Paste a link"))
-                            .size(17.0)
-                            .strong(),
-                    )
-                    .id,
-                );
+                label_id = Some(step_title(
+                    ui,
+                    1,
+                    tr!(
+                        "Incolla un link o trascinalo qui",
+                        "Paste a link or drop it here"
+                    ),
+                ));
                 paste = ui.small_button(tr!("Incolla", "Paste")).clicked();
                 if ui.small_button(tr!("Svuota", "Clear")).clicked() {
                     self.home.input.clear();
@@ -316,48 +413,70 @@ impl App {
                 });
             });
 
-            // riepilogo di dove e come verrà scaricato, con un clic per cambiarlo
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(self.summary_line()).color(ui.visuals().weak_text_color()));
-                let label = if self.home.show_options {
-                    tr!("Nascondi le opzioni", "Hide options")
-                } else {
-                    tr!("Cambia", "Change")
-                };
-                if ui.small_button(label).clicked() {
-                    self.home.show_options = !self.home.show_options;
-                }
-            });
+            // passo 2: cosa vuoi ottenere (solo per video e musica)
+            if has_media {
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    step_title(
+                        ui,
+                        2,
+                        tr!("Cosa vuoi ottenere?", "What do you want to get?"),
+                    );
+                });
+                self.format_tiles(ui);
+
+                // passo 3: dove si salva
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    step_title(ui, 3, tr!("Dove lo salvo?", "Where do I save it?"));
+                });
+                ui.horizontal(|ui| {
+                    if ui
+                        .button(tr!("Cambia cartella…", "Change folder…"))
+                        .clicked()
+                    {
+                        self.pick_folder(ctx);
+                    }
+                    ui.add(egui::Label::new(self.dl.out_dir.to_string_lossy()).truncate());
+                });
+            }
 
             // pulsante principale
-            ui.add_space(4.0);
+            ui.add_space(10.0);
             let ready = self.tools.ytdlp.is_some() && !self.tools.busy;
             let media_blocked = has_media && !ready;
             let enabled = has_input && !media_blocked && self.cfg.terms_accepted;
+            let label = if lines.len() > 1 {
+                tr!(
+                    format!("Scarica {} elementi", lines.len()),
+                    format!("Download {} items", lines.len())
+                )
+            } else {
+                tr!("Scarica", "Download").to_string()
+            };
             ui.horizontal(|ui| {
                 let (fill, text) = if enabled {
                     (ACCENT, ON_ACCENT)
                 } else {
                     (DISABLED_FILL, DISABLED_TEXT)
                 };
-                let label = tr!("Scarica", "Download");
-                let btn = egui::Button::new(
-                    RichText::new(label).size(18.0).strong().color(text),
-                )
-                .fill(fill)
-                .min_size(egui::vec2(200.0, 44.0))
-                .sense(if enabled {
-                    egui::Sense::click()
-                } else {
-                    egui::Sense::hover()
-                });
+                let btn = egui::Button::new(RichText::new(&label).size(20.0).strong().color(text))
+                    .fill(fill)
+                    .min_size(egui::vec2(220.0, 48.0))
+                    .sense(if enabled {
+                        egui::Sense::click()
+                    } else {
+                        egui::Sense::hover()
+                    });
                 let r = ui.add(btn);
-                r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
+                r.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, enabled, label.clone())
+                });
                 if r.clicked() || (want_submit && enabled) {
                     self.submit(ctx);
                 }
+                let weak_hint = ui.visuals().weak_text_color();
                 if has_media && self.running {
-                    let weak_hint = ui.visuals().weak_text_color();
                     ui.label(
                         RichText::new(tr!(
                             "Un elenco è già in corso: questo si aggiunge alla coda e parte dopo.",
@@ -366,6 +485,25 @@ impl App {
                         .small()
                         .color(weak_hint),
                     );
+                } else if has_input {
+                    ui.label(
+                        RichText::new(tr!(
+                            "Fatto così? Premi il pulsante: il resto lo faccio io.",
+                            "Happy with this? Press the button: I'll do the rest."
+                        ))
+                        .small()
+                        .color(weak_hint),
+                    );
+                }
+                if has_media || has_file || has_tor {
+                    let more = if self.home.show_options {
+                        tr!("Nascondi le altre opzioni", "Hide more options")
+                    } else {
+                        tr!("Altre opzioni", "More options")
+                    };
+                    if ui.small_button(more).clicked() {
+                        self.home.show_options = !self.home.show_options;
+                    }
                 }
             });
             if has_file
@@ -390,7 +528,7 @@ impl App {
 
         // opzioni: solo quelle che servono ai tipi riconosciuti
         let all = self.home.show_options;
-        if has_media || (all && !has_input) {
+        if (has_media && all) || (all && !has_input) {
             ui.add_space(8.0);
             self.options_card(ui, ctx);
         }
@@ -774,6 +912,137 @@ impl App {
         }
         shown
     }
+}
+
+/// Colonna «Sta scaricando»: i primi tre download in corso, per dare un'occhiata senza scorrere.
+fn glance_panel(ui: &mut egui::Ui, active: &[(String, f32, String)]) {
+    ui.add(
+        egui::Label::new(
+            RichText::new(tr!(
+                format!("Sta scaricando, {}", active.len()),
+                format!("Downloading, {}", active.len())
+            ))
+            .size(17.0)
+            .strong(),
+        )
+        .wrap(),
+    );
+    ui.add_space(6.0);
+    for (name, f, status) in active.iter().take(3) {
+        egui::Frame::new()
+            .stroke(egui::Stroke::new(1.0, super::LINE))
+            .corner_radius(10)
+            .inner_margin(egui::Margin::symmetric(12, 10))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing.y = 4.0;
+                ui.add(egui::Label::new(RichText::new(name).strong()).truncate());
+                ui.label(RichText::new(status).small().color(super::ACCENT_TEXT));
+                ui.add(
+                    egui::ProgressBar::new(*f)
+                        .desired_height(6.0)
+                        .fill(ACCENT)
+                        .corner_radius(3),
+                );
+            });
+        ui.add_space(6.0);
+    }
+    if active.len() > 3 {
+        ui.label(
+            RichText::new(tr!(
+                format!("E altri {} nella lista qui sotto.", active.len() - 3),
+                format!("And {} more in the list below.", active.len() - 3)
+            ))
+            .small()
+            .color(ui.visuals().weak_text_color()),
+        );
+    }
+}
+
+/// Titolo di un passo: cerchio arancione col numero e il testo. Restituisce l'id del testo.
+fn step_title(ui: &mut egui::Ui, n: u8, text: &str) -> egui::Id {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::hover());
+    ui.painter().circle_filled(rect.center(), 14.0, ACCENT);
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        n.to_string(),
+        egui::FontId::proportional(16.0),
+        ON_ACCENT,
+    );
+    let r = ui.label(RichText::new(text).size(18.0).strong());
+    r.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::Role::Heading,
+            true,
+            format!("{} {n}: {text}", tr!("Passo", "Step")),
+        )
+    });
+    r.id
+}
+
+/// Una scelta a riquadro (titolo + riga di dettaglio). Restituisce true se è stata scelta ora.
+fn tile(ui: &mut egui::Ui, width: f32, selected: bool, title: &str, sub: &str) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 60.0), egui::Sense::click());
+    resp.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::Role::RadioButton,
+            true,
+            selected,
+            format!("{title}, {sub}"),
+        )
+    });
+    let p = ui.painter();
+    if selected {
+        p.rect_filled(rect, 12, Color32::from_rgb(28, 18, 9));
+        p.rect_stroke(
+            rect,
+            12,
+            egui::Stroke::new(2.0, ACCENT),
+            egui::StrokeKind::Inside,
+        );
+    } else {
+        let stroke = if resp.hovered() {
+            egui::Stroke::new(1.0, ACCENT)
+        } else {
+            egui::Stroke::new(1.0, super::LINE)
+        };
+        p.rect_stroke(rect, 12, stroke, egui::StrokeKind::Inside);
+    }
+    if resp.has_focus() {
+        p.rect_stroke(
+            rect.expand(2.0),
+            14,
+            egui::Stroke::new(2.0, super::ACCENT_TEXT),
+            egui::StrokeKind::Outside,
+        );
+    }
+    {
+        let mut ui = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(rect.shrink2(egui::vec2(14.0, 9.0)))
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        let ui = &mut ui;
+        {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.add(
+                egui::Label::new(RichText::new(title).size(16.0).strong())
+                    .truncate()
+                    .selectable(false),
+            );
+            ui.add(
+                egui::Label::new(RichText::new(sub).small().color(if selected {
+                    super::ACCENT_TEXT
+                } else {
+                    ui.visuals().weak_text_color()
+                }))
+                .truncate()
+                .selectable(false),
+            );
+        }
+    }
+    resp.clicked()
 }
 
 #[cfg(test)]

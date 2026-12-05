@@ -20,13 +20,13 @@ Funziona su **Windows, Linux e macOS**, è piccolo e leggero (l'AppImage per Lin
 
 <table>
   <tr>
-    <td><img src="docs/screenshots/it-home.png" alt="Un'unica lista con tutti i download" width="100%"></td>
-    <td><img src="docs/screenshots/it-link.png" alt="Incollando un link compaiono solo le opzioni utili" width="100%"></td>
+    <td><img src="docs/screenshots/it-home.png" alt="Download: elenco a sinistra e dettaglio del selezionato a destra" width="100%"></td>
+    <td><img src="docs/screenshots/it-link.png" alt="Tre passi: link, cosa vuoi, cartella" width="100%"></td>
     <td><img src="docs/screenshots/it-settings.png" alt="Impostazioni: cartelle e formati predefiniti" width="100%"></td>
   </tr>
   <tr>
-    <td align="center"><sub>Tutto in un'unica lista</sub></td>
-    <td align="center"><sub>Incolli un link, vedi le sue opzioni</sub></td>
+    <td align="center"><sub>Elenco e dettaglio</sub></td>
+    <td align="center"><sub>Tre passi: link, formato, cartella</sub></td>
     <td align="center"><sub>Impostazioni</sub></td>
   </tr>
 </table>
@@ -34,6 +34,7 @@ Funziona su **Windows, Linux e macOS**, è piccolo e leggero (l'AppImage per Lin
 ## Novità
 
 - **Scorciatoie da tastiera e partenza più chiara.** Ctrl+1…4 cambiano pagina e Ctrl+Invio avvia il download; cambiando pagina il focus va al suo inizio, così chi usa la tastiera o uno screen reader sa dove si trova. Sotto il campo del link una riga mostra sempre dove e come verrà scaricato (cartella, formato, limite di velocità), con un pulsante *Cambia* per modificarlo lì.
+- **Download in tre passi.** Incolla il link, scegli cosa vuoi (solo la musica, il video o altro), scegli la cartella e premi un solo grande pulsante. Nelle finestre larghe un pannello *Sta scaricando* mostra cosa è in corso.
 - **Nuovo elenco download, «Bussola».** A sinistra una lista compatta, a destra il dettaglio del download scelto (stato, velocità, dimensione) con i suoi pulsanti.
 - **Coda per i video.** Puoi aggiungere nuove playlist e link di video mentre un altro elenco sta ancora scaricando: restano *In coda*, partono da soli uno dopo l'altro e puoi toglierli dalla coda.
 - **Le novità dopo ogni aggiornamento.** Dopo che Dropall si è aggiornato, una finestra elenca cosa è cambiato rispetto all'ultima versione che usavi. Puoi riaprirla quando vuoi dal pulsante *Novità* in fondo alla pagina.

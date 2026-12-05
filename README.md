@@ -20,13 +20,13 @@ It runs on **Windows, Linux and macOS**, it is small and lightweight (the Linux 
 
 <table>
   <tr>
-    <td><img src="docs/screenshots/en-home.png" alt="One list with all downloads" width="100%"></td>
-    <td><img src="docs/screenshots/en-link.png" alt="Pasting a link shows only the options that matter" width="100%"></td>
+    <td><img src="docs/screenshots/en-home.png" alt="Downloads: a list on the left, the selected one in detail on the right" width="100%"></td>
+    <td><img src="docs/screenshots/en-link.png" alt="Three steps: link, what you want, folder" width="100%"></td>
     <td><img src="docs/screenshots/en-settings.png" alt="Settings: default folders and formats" width="100%"></td>
   </tr>
   <tr>
-    <td align="center"><sub>Everything in one list</sub></td>
-    <td align="center"><sub>Paste a link, see its options</sub></td>
+    <td align="center"><sub>List and details</sub></td>
+    <td align="center"><sub>Three steps: link, format, folder</sub></td>
     <td align="center"><sub>Torrent options and block list</sub></td>
   </tr>
 </table>
@@ -34,6 +34,7 @@ It runs on **Windows, Linux and macOS**, it is small and lightweight (the Linux 
 ## What's new
 
 - **Keyboard shortcuts and a clearer start.** Ctrl+1…4 switch between the pages and Ctrl+Enter starts the download; when you change page, focus moves to its start, so keyboard and screen reader users know where they are. Under the link box a line always shows where and how the download will go (folder, format, speed limit), with a *Change* button to adjust it right there.
+- **Download in three steps.** Paste the link, choose what you want (just the music, the video or something else), choose the folder, then press one big button. On wide windows a *Downloading* panel shows what is running.
 - **A new download list, “Compass”.** A compact list on the left, and on the right the details of the selected download (status, speed, size) with its buttons.
 - **Video queue.** Add new playlists and video links while another list is still downloading: they wait as *Queued*, start by themselves one after another, and can be removed from the queue.
 - **What's new after every update.** After Dropall updates itself, a window lists what changed since the version you last used. You can reopen it any time from the *What's new* button at the bottom of the page.
