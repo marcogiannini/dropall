@@ -37,6 +37,8 @@ pub(super) struct Row {
     /// seconda riga sotto il nome (errore, percorso, connessioni…)
     pub detail: String,
     pub detail_color: Option<Color32>,
+    /// avanzamento di ogni connessione (solo file con più connessioni)
+    pub parts: Vec<f32>,
 }
 
 /// Contenitore della tabella: sfondo scuro, bordo sottile, angoli arrotondati.
@@ -306,6 +308,25 @@ fn detail(ui: &mut egui::Ui, r: &Row, actions: impl FnOnce(&mut egui::Ui)) {
                         .fill(ACCENT)
                         .corner_radius(6),
                 );
+            }
+            if r.parts.len() > 1 {
+                ui.label(
+                    RichText::new(tr!("Connessioni", "Connections"))
+                        .small()
+                        .color(ui.visuals().weak_text_color()),
+                );
+                ui.horizontal(|ui| {
+                    let n = r.parts.len() as f32;
+                    let w = ((ui.available_width() - 4.0 * (n - 1.0)) / n).max(8.0);
+                    for f in &r.parts {
+                        let (rect, _) =
+                            ui.allocate_exact_size(egui::vec2(w, 30.0), egui::Sense::hover());
+                        ui.painter().rect_filled(rect, 3.0, LINE);
+                        let mut fill = rect;
+                        fill.min.y = rect.max.y - rect.height() * f.clamp(0.0, 1.0);
+                        ui.painter().rect_filled(fill, 3.0, ACCENT);
+                    }
+                });
             }
             let tiles: Vec<(&str, &str)> = [
                 (tr!("Velocità", "Speed"), r.speed.as_str()),

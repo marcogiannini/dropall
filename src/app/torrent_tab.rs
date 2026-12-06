@@ -226,6 +226,7 @@ impl App {
             fraction: known.then(|| it.fraction()),
             detail: parts.join(" · "),
             detail_color: (it.state == TState::Error).then_some(ERR),
+            parts: Vec::new(),
         };
         super::table::row(ui, &row, |ui| {
             super::table::more_menu(ui, |ui| {

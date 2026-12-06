@@ -269,6 +269,69 @@ impl App {
         let _ = std::fs::write(p, text);
     }
 
+    /// La coda dove mettere i file: quella scelta in Code, o una dedicata a «Stasera» / «Dopo gli altri».
+    pub(super) fn queue_for(&mut self, when: super::home::When) -> u64 {
+        let Some(name) = when.queue_name() else {
+            let queues = self.dm.snapshot().queues;
+            if !queues.iter().any(|q| q.id == self.dm_ui.queue) {
+                self.dm_ui.queue = queues.first().map(|q| q.id).unwrap_or(1);
+            }
+            return self.dm_ui.queue;
+        };
+        let found = self
+            .dm
+            .snapshot()
+            .queues
+            .iter()
+            .find(|q| q.name == name)
+            .map(|q| q.id);
+        if let Some(id) = found {
+            return id;
+        }
+        let id = self.dm.add_queue(name);
+        if when == super::home::When::Tonight {
+            self.dm.set_schedule(
+                id,
+                dm::Schedule {
+                    enabled: true,
+                    start_min: 22 * 60,
+                    stop_enabled: false,
+                    ..dm::Schedule::default()
+                },
+            );
+        }
+        id
+    }
+
+    /// «Dopo gli altri»: quando non c'è altro in corso, parte quella coda.
+    fn after_others_tick(&mut self) {
+        let Some(name) = super::home::When::AfterOthers.queue_name() else {
+            return;
+        };
+        let snap = self.dm.snapshot();
+        let Some(q) = snap.queues.iter().find(|q| q.name == name) else {
+            return;
+        };
+        if q.running
+            || !snap
+                .items
+                .iter()
+                .any(|i| i.queue == q.id && i.state == State::Queued)
+        {
+            return;
+        }
+        let others_busy = self.running
+            || !self.media_queue.is_empty()
+            || self.hub.any_active()
+            || snap
+                .items
+                .iter()
+                .any(|i| i.queue != q.id && i.state == State::Downloading);
+        if !others_busy {
+            self.dm.start_queue(q.id);
+        }
+    }
+
     /// Divide i file per tipo se l'utente l'ha chiesto, e li aggiunge al gestore.
     /// Restituisce quanti ne ha accettati.
     pub(super) fn add_file_downloads(&mut self, lines: &[String], queue: u64, own: u32) -> usize {
@@ -302,6 +365,7 @@ impl App {
         self.shortcuts_window(ctx);
         self.site_window(ctx);
         self.after_all_tick(ctx);
+        self.after_others_tick();
     }
 
     fn palette_window(&mut self, ctx: &egui::Context) {

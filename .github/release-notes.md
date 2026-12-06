@@ -9,6 +9,7 @@ Videos, music, files and torrents: paste a link, press a button, and Dropall doe
 </p>
 
 ### What's new
+- **Choose when files start.** When you add files you can pick *Now*, *Tonight at 10 pm* or *After the others*. The list also has a *Queued* view, and the details of a file downloaded with several connections show the progress of each one.
 - **A new list, “Overview”.** On the left, the views (All, In progress, Completed, With errors) and the file type (video and music, documents, compressed, programs, images, torrents); in the middle one list with search; on the right the details of the selected download. On narrow windows the views become a row of buttons.
 - **Command bar and shortcuts.** Press Ctrl+K and type what you want to do (pause or resume everything, search, import a list, open the folder…). F1 lists every shortcut, Ctrl+F searches the download list.
 - **Files on a web page, import and export.** Paste a page address and pick which files to download; import or export lists of links as a text file; optionally sort files into folders by type (Video, Music, Documents…).

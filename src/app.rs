@@ -112,7 +112,8 @@ enum JobState {
 /// In quale gruppo della schermata cade un video o una canzone.
 fn job_class(s: JobState) -> home::Class {
     match s {
-        JobState::Waiting | JobState::Running => home::Class::Active,
+        JobState::Waiting => home::Class::Queued,
+        JobState::Running => home::Class::Active,
         JobState::Done => home::Class::Done,
         JobState::Failed => home::Class::Failed,
     }
@@ -1371,6 +1372,7 @@ impl App {
                 fraction: running.then_some(j.pct),
                 detail: j.detail.clone(),
                 detail_color: (j.state == JobState::Failed).then_some(ERR),
+                parts: Vec::new(),
             };
             table::row(ui, &row, |ui| {
                 if self.running
@@ -1398,6 +1400,7 @@ impl App {
                     fraction: None,
                     detail: String::new(),
                     detail_color: None,
+                    parts: Vec::new(),
                 };
                 table::row(ui, &row, |ui| {
                     if k == 0 && table::primary(ui, tr!("Togli", "Remove"), false) {

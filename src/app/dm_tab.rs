@@ -385,6 +385,17 @@ impl App {
             fraction: has_progress.then(|| it.fraction()),
             detail,
             detail_color,
+            parts: if it.state == State::Downloading && it.segs.len() > 1 {
+                it.segs
+                    .iter()
+                    .map(|s| {
+                        let len = (s.end + 1).saturating_sub(s.start).max(1);
+                        (s.pos.saturating_sub(s.start) as f32 / len as f32).clamp(0.0, 1.0)
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            },
         };
         let id = it.id;
         super::table::row(ui, &row, |ui| {

@@ -14,6 +14,17 @@ pub(super) struct Entry {
 /// Dalla più recente alla più vecchia. Ad ogni versione si aggiunge qui la sua voce.
 pub(super) const ENTRIES: &[Entry] = &[
     Entry {
+        version: "0.22.0",
+        it: &[
+            "Quando aggiungi dei file puoi scegliere quando partono: subito, stasera alle 22, oppure dopo che gli altri download sono finiti.",
+            "Nell'elenco c'è la vista «In coda», e nel dettaglio di un file con più connessioni vedi l'avanzamento di ognuna.",
+        ],
+        en: &[
+            "When you add files you can choose when they start: now, tonight at 10 pm, or after the other downloads have finished.",
+            "The list has a “Queued” view, and the details of a file with several connections show the progress of each one.",
+        ],
+    },
+    Entry {
         version: "0.21.0",
         it: &[
             "Nuovo aspetto «Sintesi» per l'elenco dei download: a sinistra le viste (Tutti, In corso, Completati, Con errori) e il tipo di file (video e musica, documenti, compressi, programmi, immagini, torrent), al centro un solo elenco con la ricerca, a destra i dettagli del download scelto.",
@@ -225,18 +236,18 @@ mod tests {
 
     #[test]
     fn first_time_shows_the_latest_few_and_never_more_than_the_cap() {
-        let l = entries_since(ENTRIES, "", "0.21.0");
+        let l = entries_since(ENTRIES, "", "0.22.0");
         assert_eq!(l.len(), MAX_ENTRIES.min(ENTRIES.len()));
-        assert_eq!(l[0].version, "0.21.0");
+        assert_eq!(l[0].version, "0.22.0");
     }
 
     #[test]
     fn due_only_after_an_update_for_people_who_accepted_the_terms() {
         assert!(due("0.13.0", "0.14.0", true));
-        assert!(!due("0.21.0", "0.21.0", true));
+        assert!(!due("0.22.0", "0.22.0", true));
         assert!(!due("0.13.0", "0.14.0", false));
         // una versione senza voci (per esempio una correzione) non apre nulla
-        assert!(!due("0.21.0", "0.21.1", true));
+        assert!(!due("0.22.0", "0.22.1", true));
     }
 
     #[test]

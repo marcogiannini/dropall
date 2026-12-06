@@ -85,8 +85,40 @@ pub fn detect(line: &str) -> Kind {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Class {
     Active,
+    /// ancora in attesa del proprio turno
+    Queued,
     Done,
     Failed,
+}
+
+/// Quando partono i file aggiunti.
+#[derive(Default, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum When {
+    #[default]
+    Now,
+    Tonight,
+    AfterOthers,
+}
+
+impl When {
+    pub const ALL: [When; 3] = [When::Now, When::Tonight, When::AfterOthers];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            When::Now => tr!("Subito", "Now"),
+            When::Tonight => tr!("Stasera alle 22", "Tonight at 10 pm"),
+            When::AfterOthers => tr!("Dopo gli altri", "After the others"),
+        }
+    }
+
+    /// Nome della coda che raccoglie i file di questa scelta (None = quella scelta in Code).
+    pub fn queue_name(self) -> Option<&'static str> {
+        match self {
+            When::Now => None,
+            When::Tonight => Some(tr!("Stasera", "Tonight")),
+            When::AfterOthers => Some(tr!("Dopo gli altri", "After the others")),
+        }
+    }
 }
 
 /// Filtro dello storico (i download in corso stanno nel loro pannello).
@@ -95,6 +127,7 @@ pub enum Filter {
     #[default]
     All,
     Active,
+    Queued,
     Done,
     Failed,
 }
@@ -105,6 +138,7 @@ impl Filter {
         match self {
             Filter::All => true,
             Filter::Active => c == Class::Active,
+            Filter::Queued => c == Class::Queued,
             Filter::Done => c == Class::Done,
             Filter::Failed => c == Class::Failed,
         }
@@ -117,6 +151,7 @@ pub struct HomeUi {
     /// tipo scelto a mano al posto di quello riconosciuto
     pub forced: Option<Kind>,
     pub filter: Filter,
+    pub when: When,
     /// tipo scelto nella barra laterale (None = tutti)
     pub kind_sel: Option<super::table::TypeSel>,
     pub page: Page,
@@ -443,6 +478,34 @@ impl App {
                     }
                     ui.add(egui::Label::new(self.dl.out_dir.to_string_lossy()).truncate());
                 });
+                if lines.iter().any(|l| detect(l) == Kind::File) {
+                    // quando iniziare (vale per i file)
+                    ui.add_space(6.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            RichText::new(tr!("Quando inizia?", "When does it start?")).strong(),
+                        );
+                        for w in When::ALL {
+                            let sel = self.home.when == w;
+                            let r = accent_toggle(
+                                ui,
+                                sel,
+                                RichText::new(format!(" {} ", w.label())).size(15.0),
+                            );
+                            r.widget_info(|| {
+                                egui::WidgetInfo::selected(
+                                    egui::Role::RadioButton,
+                                    true,
+                                    sel,
+                                    w.label(),
+                                )
+                            });
+                            if r.clicked() {
+                                self.home.when = w;
+                            }
+                        }
+                    });
+                }
             }
 
             // pulsante principale
@@ -576,10 +639,14 @@ impl App {
             } else {
                 self.dl.speed_limit_kbps
             };
-            let queue = self.dm_ui.queue;
+            let when = std::mem::take(&mut self.home.when);
+            let queue = self.queue_for(when);
             let n = self.add_file_downloads(&files, queue, own);
             if n > 0 {
-                self.dm.start_queue(self.dm_ui.queue);
+                // «Stasera» parte dall'orario; «Dopo gli altri» parte quando il resto è finito
+                if when == When::Now {
+                    self.dm.start_queue(queue);
+                }
             } else {
                 // niente di valido: le righe restano nel campo per correggerle
                 leftover = files.join("\n");
@@ -704,6 +771,7 @@ impl App {
         let dm_class = |s: State| match s {
             State::Done => Class::Done,
             State::Failed => Class::Failed,
+            State::Queued => Class::Queued,
             _ => Class::Active,
         };
         let mut all: Vec<Class> = self
@@ -713,7 +781,13 @@ impl App {
             .collect();
         all.extend(snap.items.iter().map(|i| dm_class(i.state)));
         all.extend(tors.iter().map(|t| tor_class(t.state)));
+        all.extend(
+            self.media_queue
+                .iter()
+                .flat_map(|(i, _)| i.iter().map(|_| Class::Queued)),
+        );
         let count = |c: Class| all.iter().filter(|x| **x == c).count();
+        let queued = count(Class::Queued);
         let (active, done, failed) = (
             count(Class::Active),
             count(Class::Done),
@@ -732,7 +806,13 @@ impl App {
             return;
         }
 
-        let counts = [active + done + failed, active, done, failed];
+        let counts = [
+            active + queued + done + failed,
+            active,
+            queued,
+            done,
+            failed,
+        ];
         let mut avail = ui.available_width();
         let side = avail >= 1020.0;
         let gap = 16.0;
@@ -754,7 +834,7 @@ impl App {
                     egui::Layout::top_down(egui::Align::Min),
                     |ui| {
                         ui.set_width(w);
-                        self.list_columns(ui, &snap, &tors, (active, done, failed), w);
+                        self.list_columns(ui, &snap, &tors, (active, queued, done, failed), w);
                     },
                 );
             });
@@ -763,7 +843,7 @@ impl App {
         self.views_panel(ui, counts, true);
         ui.add_space(8.0);
         avail = ui.available_width();
-        self.list_columns(ui, &snap, &tors, (active, done, failed), avail);
+        self.list_columns(ui, &snap, &tors, (active, queued, done, failed), avail);
     }
 
     /// Elenco e dettaglio, affiancati se c'è posto.
@@ -772,7 +852,7 @@ impl App {
         ui: &mut egui::Ui,
         snap: &crate::dm::Snapshot,
         tors: &[crate::torrent::TorrentItem],
-        (active, done, failed): (usize, usize, usize),
+        (active, queued, done, failed): (usize, usize, usize, usize),
         avail: f32,
     ) {
         let (snap, tors) = (snap.clone(), tors.to_vec());
@@ -798,7 +878,7 @@ impl App {
                     egui::Layout::top_down(egui::Align::Min),
                     |ui| {
                         ui.set_width(left_w);
-                        self.master_list(ui, &snap, &tors, (active, done, failed));
+                        self.master_list(ui, &snap, &tors, (active, queued, done, failed));
                     },
                 );
                 ui.add_space(gap);
@@ -815,7 +895,7 @@ impl App {
                 );
             });
         } else {
-            self.master_list(ui, &snap, &tors, (active, done, failed));
+            self.master_list(ui, &snap, &tors, (active, queued, done, failed));
             if super::table::settle_selection() {
                 ui.ctx().request_repaint();
             }
@@ -825,12 +905,13 @@ impl App {
     }
 
     /// Viste: per stato e per tipo di file. In una finestra stretta diventano righe di pulsanti.
-    fn views_panel(&mut self, ui: &mut egui::Ui, counts: [usize; 4], horizontal: bool) {
+    fn views_panel(&mut self, ui: &mut egui::Ui, counts: [usize; 5], horizontal: bool) {
         let views = [
             (Filter::All, tr!("Tutti", "All"), counts[0]),
             (Filter::Active, tr!("In corso", "In progress"), counts[1]),
-            (Filter::Done, tr!("Completati", "Completed"), counts[2]),
-            (Filter::Failed, tr!("Con errori", "With errors"), counts[3]),
+            (Filter::Queued, tr!("In coda", "Queued"), counts[2]),
+            (Filter::Done, tr!("Completati", "Completed"), counts[3]),
+            (Filter::Failed, tr!("Con errori", "With errors"), counts[4]),
         ];
         let body = |ui: &mut egui::Ui, this: &mut Self| {
             for (f, label, n) in views {
@@ -901,7 +982,7 @@ impl App {
         ui: &mut egui::Ui,
         snap: &crate::dm::Snapshot,
         tors: &[crate::torrent::TorrentItem],
-        (active, done, failed): (usize, usize, usize),
+        (active, queued, done, failed): (usize, usize, usize, usize),
     ) {
         // ricerca nell'elenco (Ctrl+F)
         ui.horizontal(|ui| {
@@ -935,6 +1016,7 @@ impl App {
                 RichText::new(match filter {
                     Filter::All => tr!("Tutti i download", "All downloads"),
                     Filter::Active => tr!("In corso", "In progress"),
+                    Filter::Queued => tr!("In coda", "Queued"),
                     Filter::Done => tr!("Completati", "Completed"),
                     Filter::Failed => tr!("Con errori", "With errors"),
                 })
@@ -964,6 +1046,7 @@ impl App {
         let in_view = match filter {
             Filter::All => active + done + failed,
             Filter::Active => active,
+            Filter::Queued => queued,
             Filter::Done => done,
             Filter::Failed => failed,
         };
@@ -999,7 +1082,7 @@ impl App {
             .filter(|j| wanted(super::job_class(j.state)))
             .count();
         self.queue(ui, &wanted);
-        if wanted(Class::Active) {
+        if wanted(Class::Queued) {
             self.queued_rows(ui);
             shown += self.media_queue.iter().map(|(i, _)| i.len()).sum::<usize>();
         }
@@ -1022,6 +1105,7 @@ impl App {
                 let c = match it.state {
                     State::Done => Class::Done,
                     State::Failed => Class::Failed,
+                    State::Queued => Class::Queued,
                     _ => Class::Active,
                 };
                 if wanted(c) {
@@ -1196,6 +1280,12 @@ mod tests {
         ] {
             assert_eq!(detect(l), Kind::File, "{l}");
         }
+    }
+
+    #[test]
+    fn when_choices_use_their_own_queues() {
+        assert!(When::Now.queue_name().is_none());
+        assert_ne!(When::Tonight.queue_name(), When::AfterOthers.queue_name());
     }
 
     #[test]
