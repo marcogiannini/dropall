@@ -808,13 +808,15 @@ fn run_item(sh: &Arc<Shared>, id: u64) {
 }
 
 fn make_agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .user_agent(crate::net::USER_AGENT)
-        .timeout_connect(Some(Duration::from_secs(15)))
-        .timeout_recv_response(Some(Duration::from_secs(40)))
-        .http_status_as_error(false)
-        .build()
-        .into()
+    crate::net::with_proxy(
+        ureq::Agent::config_builder()
+            .user_agent(crate::net::USER_AGENT)
+            .timeout_connect(Some(Duration::from_secs(15)))
+            .timeout_recv_response(Some(Duration::from_secs(40)))
+            .http_status_as_error(false),
+    )
+    .build()
+    .into()
 }
 
 struct Probe {

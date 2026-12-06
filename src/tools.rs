@@ -17,10 +17,33 @@ pub fn project_dirs() -> Option<ProjectDirs> {
     ProjectDirs::from("org", "Dropall", "Dropall")
 }
 
+/// Cartella con tutti i dati, se l'utente l'ha scelta: la variabile `DROPALL_HOME`, oppure
+/// un file `portable.txt` accanto al programma (modalità portatile, per una chiavetta USB).
+pub fn custom_home() -> Option<PathBuf> {
+    if let Some(h) = std::env::var_os("DROPALL_HOME").filter(|h| !h.is_empty()) {
+        return Some(PathBuf::from(h));
+    }
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    dir.join("portable.txt")
+        .exists()
+        .then(|| dir.join("DropallData"))
+}
+
+pub fn config_dir() -> Option<PathBuf> {
+    match custom_home() {
+        Some(h) => Some(h.join("config")),
+        None => project_dirs().map(|d| d.config_dir().to_path_buf()),
+    }
+}
+
 pub fn data_dir() -> PathBuf {
-    project_dirs()
-        .map(|d| d.data_dir().to_path_buf())
-        .unwrap_or_else(|| std::env::temp_dir().join("dropall"))
+    match custom_home() {
+        Some(h) => h.join("data"),
+        None => project_dirs()
+            .map(|d| d.data_dir().to_path_buf())
+            .unwrap_or_else(|| std::env::temp_dir().join("dropall")),
+    }
 }
 
 pub fn bin_dir() -> PathBuf {

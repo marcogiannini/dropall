@@ -1,0 +1,746 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Interfaccia delle funzioni di contorno: barra dei comandi (Ctrl+K), scorciatoie (F1),
+//! ricerca nell'elenco (Ctrl+F), importa/esporta, file di una pagina web, azione a fine download
+//! e le opzioni di rete e sistema.
+use super::home::Page;
+use super::{card, App};
+use crate::dm::{self, State};
+use crate::extras::{self, AfterAll, SiteFile};
+use crate::tr;
+use eframe::egui::{self, RichText};
+use std::sync::mpsc::{channel, Receiver};
+use std::time::{Duration, Instant};
+
+/// Secondi di attesa prima di sospendere, spegnere o chiudere, per poter cambiare idea.
+const GRACE_SECS: u64 = 20;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Cmd {
+    GoDownload,
+    GoQueues,
+    GoTorrent,
+    GoSettings,
+    PauseAll,
+    ResumeAll,
+    ClearFinished,
+    Find,
+    Paste,
+    Import,
+    Export,
+    SiteFiles,
+    OpenFolder,
+    Shortcuts,
+    Report,
+    AfterNothing,
+    AfterQuit,
+    AfterSleep,
+    AfterShutdown,
+}
+
+const COMMANDS: [Cmd; 19] = [
+    Cmd::GoDownload,
+    Cmd::GoQueues,
+    Cmd::GoTorrent,
+    Cmd::GoSettings,
+    Cmd::PauseAll,
+    Cmd::ResumeAll,
+    Cmd::ClearFinished,
+    Cmd::Find,
+    Cmd::Paste,
+    Cmd::Import,
+    Cmd::Export,
+    Cmd::SiteFiles,
+    Cmd::OpenFolder,
+    Cmd::Shortcuts,
+    Cmd::Report,
+    Cmd::AfterNothing,
+    Cmd::AfterQuit,
+    Cmd::AfterSleep,
+    Cmd::AfterShutdown,
+];
+
+fn cmd_label(c: Cmd) -> &'static str {
+    match c {
+        Cmd::GoDownload => tr!("Vai a Scarica", "Go to Download"),
+        Cmd::GoQueues => tr!("Vai a Code", "Go to Queues"),
+        Cmd::GoTorrent => tr!("Vai a Torrent", "Go to Torrent"),
+        Cmd::GoSettings => tr!("Vai a Impostazioni", "Go to Settings"),
+        Cmd::PauseAll => tr!("Metti in pausa tutti i download", "Pause all downloads"),
+        Cmd::ResumeAll => tr!("Riprendi tutti i download", "Resume all downloads"),
+        Cmd::ClearFinished => tr!(
+            "Togli dall'elenco i download finiti",
+            "Remove finished downloads from the list"
+        ),
+        Cmd::Find => tr!("Cerca nell'elenco", "Search the list"),
+        Cmd::Paste => tr!(
+            "Incolla un link dagli appunti",
+            "Paste a link from the clipboard"
+        ),
+        Cmd::Import => tr!(
+            "Importa un elenco di link da un file…",
+            "Import a list of links from a file…"
+        ),
+        Cmd::Export => tr!(
+            "Esporta l'elenco dei download in un file…",
+            "Export the download list to a file…"
+        ),
+        Cmd::SiteFiles => tr!(
+            "Cerca i file di una pagina web…",
+            "Find the files on a web page…"
+        ),
+        Cmd::OpenFolder => tr!("Apri la cartella dei download", "Open the downloads folder"),
+        Cmd::Shortcuts => tr!(
+            "Mostra le scorciatoie da tastiera",
+            "Show keyboard shortcuts"
+        ),
+        Cmd::Report => tr!("Segnala un problema", "Report a problem"),
+        Cmd::AfterNothing => tr!(
+            "Alla fine dei download: non fare niente",
+            "When downloads finish: do nothing"
+        ),
+        Cmd::AfterQuit => tr!(
+            "Alla fine dei download: chiudi Dropall",
+            "When downloads finish: close Dropall"
+        ),
+        Cmd::AfterSleep => tr!(
+            "Alla fine dei download: sospendi il computer",
+            "When downloads finish: put the computer to sleep"
+        ),
+        Cmd::AfterShutdown => tr!(
+            "Alla fine dei download: spegni il computer",
+            "When downloads finish: shut the computer down"
+        ),
+    }
+}
+
+#[derive(Default)]
+enum SiteState {
+    #[default]
+    Idle,
+    Loading(Receiver<Result<Vec<SiteFile>, String>>),
+    Ready(Vec<(SiteFile, bool)>),
+    Failed(String),
+}
+
+pub struct SiteUi {
+    url: String,
+    state: SiteState,
+}
+
+#[derive(Default)]
+pub struct ExtraUi {
+    palette: bool,
+    palette_query: String,
+    palette_sel: usize,
+    palette_fresh: bool,
+    shortcuts: bool,
+    site: Option<SiteUi>,
+    /// testo cercato nell'elenco dei download
+    pub find: String,
+    pub find_focus: bool,
+    /// chiede alla casella del link di incollare dagli appunti
+    pub paste_pending: bool,
+    pub after_all: AfterAll,
+    /// è stato visto almeno un download in corso da quando si è scelta l'azione
+    armed: bool,
+    countdown: Option<Instant>,
+}
+
+impl App {
+    /// Scorciatoie globali: Ctrl+K, F1, Ctrl+F.
+    pub(super) fn extra_shortcuts(&mut self, ctx: &egui::Context) {
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::K)) {
+            self.ex.palette = !self.ex.palette;
+            self.ex.palette_query.clear();
+            self.ex.palette_sel = 0;
+            self.ex.palette_fresh = true;
+        }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F1)) {
+            self.ex.shortcuts = !self.ex.shortcuts;
+        }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
+            self.run_cmd(ctx, Cmd::Find);
+        }
+    }
+
+    pub(super) fn run_cmd(&mut self, ctx: &egui::Context, c: Cmd) {
+        match c {
+            Cmd::GoDownload => self.go_to(ctx, Page::Download),
+            Cmd::GoQueues => self.go_to(ctx, Page::Queues),
+            Cmd::GoTorrent => self.go_to(ctx, Page::Torrent),
+            Cmd::GoSettings => self.go_to(ctx, Page::Settings),
+            Cmd::PauseAll => {
+                for it in self.dm.snapshot().items {
+                    if matches!(it.state, State::Downloading | State::Queued) {
+                        self.dm.pause(it.id);
+                    }
+                }
+            }
+            Cmd::ResumeAll => {
+                for it in self.dm.snapshot().items {
+                    if it.state == State::Paused {
+                        self.dm.resume(it.id);
+                    }
+                }
+            }
+            Cmd::ClearFinished => self.dm.clear_finished(),
+            Cmd::Find => {
+                self.go_to(ctx, Page::Download);
+                self.ex.find_focus = true;
+            }
+            Cmd::Paste => {
+                self.go_to(ctx, Page::Download);
+                self.ex.paste_pending = true;
+            }
+            Cmd::Import => self.import_list(ctx),
+            Cmd::Export => self.export_list(),
+            Cmd::SiteFiles => {
+                self.ex.site = Some(SiteUi {
+                    url: String::new(),
+                    state: SiteState::Idle,
+                });
+            }
+            Cmd::OpenFolder => super::open_folder(&self.cfg.dm_dir),
+            Cmd::Shortcuts => self.ex.shortcuts = true,
+            Cmd::Report => extras::open_url(&extras::issue_url(
+                crate::selfupdate::CURRENT,
+                self.tools.ytdlp.as_deref().unwrap_or("?"),
+            )),
+            Cmd::AfterNothing => self.set_after_all(AfterAll::Nothing),
+            Cmd::AfterQuit => self.set_after_all(AfterAll::Quit),
+            Cmd::AfterSleep => self.set_after_all(AfterAll::Sleep),
+            Cmd::AfterShutdown => self.set_after_all(AfterAll::Shutdown),
+        }
+        ctx.request_repaint();
+    }
+
+    fn sr_say(&mut self, msg: &str) {
+        self.sr_text = msg.to_string();
+        self.sr_flip = !self.sr_flip;
+    }
+
+    pub(super) fn set_after_all(&mut self, a: AfterAll) {
+        self.ex.after_all = a;
+        self.ex.armed = false;
+        self.ex.countdown = None;
+    }
+
+    /// Aggiunge al campo del link le righe di un file di elenco.
+    fn import_list(&mut self, ctx: &egui::Context) {
+        let Some(p) = rfd::FileDialog::new()
+            .add_filter(
+                tr!("Elenco di link", "List of links"),
+                &["txt", "list", "csv"],
+            )
+            .pick_file()
+        else {
+            return;
+        };
+        match std::fs::read_to_string(&p) {
+            Ok(t) => {
+                let lines = extras::parse_list(&t);
+                if !lines.is_empty() {
+                    if !self.home.input.is_empty() && !self.home.input.ends_with('\n') {
+                        self.home.input.push('\n');
+                    }
+                    self.home.input.push_str(&lines.join("\n"));
+                    self.go_to(ctx, Page::Download);
+                }
+            }
+            Err(e) => self.sr_say(&format!(
+                "{}: {e}",
+                tr!("Non riesco a leggere il file", "Could not read the file")
+            )),
+        }
+    }
+
+    fn export_list(&mut self) {
+        let Some(p) = rfd::FileDialog::new()
+            .set_file_name("dropall-elenco.txt")
+            .save_file()
+        else {
+            return;
+        };
+        let mut text = String::from("# Dropall: elenco dei download\n");
+        for it in self.dm.snapshot().items {
+            text.push_str(&it.url);
+            text.push('\n');
+        }
+        let _ = std::fs::write(p, text);
+    }
+
+    /// Divide i file per tipo se l'utente l'ha chiesto, e li aggiunge al gestore.
+    /// Restituisce quanti ne ha accettati.
+    pub(super) fn add_file_downloads(&mut self, lines: &[String], queue: u64, own: u32) -> usize {
+        let base = self.dl.dm_dir.clone();
+        let conns = self.dl.dm_connections;
+        if !self.dl.auto_categories {
+            return self
+                .dm
+                .add_limited(&lines.join("\n"), &base, queue, conns, own);
+        }
+        let mut groups: Vec<(std::path::PathBuf, Vec<String>)> = Vec::new();
+        for l in lines {
+            let dir = match extras::category_of(&dm::name_from_url(l)).folder() {
+                Some(f) => base.join(f),
+                None => base.clone(),
+            };
+            match groups.iter_mut().find(|(d, _)| *d == dir) {
+                Some((_, v)) => v.push(l.clone()),
+                None => groups.push((dir, vec![l.clone()])),
+            }
+        }
+        groups
+            .iter()
+            .map(|(d, v)| self.dm.add_limited(&v.join("\n"), d, queue, conns, own))
+            .sum()
+    }
+
+    /// Finestre aperte: barra dei comandi, scorciatoie, file di una pagina, conto alla rovescia.
+    pub(super) fn extra_windows(&mut self, ctx: &egui::Context) {
+        self.palette_window(ctx);
+        self.shortcuts_window(ctx);
+        self.site_window(ctx);
+        self.after_all_tick(ctx);
+    }
+
+    fn palette_window(&mut self, ctx: &egui::Context) {
+        if !self.ex.palette {
+            return;
+        }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            self.ex.palette = false;
+            return;
+        }
+        let labels: Vec<String> = COMMANDS.iter().map(|c| cmd_label(*c).to_string()).collect();
+        let found = extras::filter_indices(&labels, &self.ex.palette_query);
+        let (up, down) = ctx.input_mut(|i| {
+            (
+                i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp),
+                i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown),
+            )
+        });
+        if down && !found.is_empty() {
+            self.ex.palette_sel = (self.ex.palette_sel + 1).min(found.len() - 1);
+        }
+        if up {
+            self.ex.palette_sel = self.ex.palette_sel.saturating_sub(1);
+        }
+        let mut run = None;
+        egui::Window::new(tr!("Barra dei comandi", "Command bar"))
+            .anchor(egui::Align2::CENTER_TOP, [0.0, 70.0])
+            .collapsible(false)
+            .resizable(false)
+            .fixed_size([540.0, 0.0])
+            .show(ctx, |ui| {
+                let r = ui.add(
+                    egui::TextEdit::singleline(&mut self.ex.palette_query)
+                        .hint_text(tr!("Scrivi cosa vuoi fare…", "Type what you want to do…"))
+                        .desired_width(f32::INFINITY),
+                );
+                if self.ex.palette_fresh {
+                    r.request_focus();
+                    self.ex.palette_fresh = false;
+                }
+                if r.changed() {
+                    self.ex.palette_sel = 0;
+                }
+                let sel = self.ex.palette_sel.min(found.len().saturating_sub(1));
+                if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    run = found.get(sel).map(|i| COMMANDS[*i]);
+                }
+                ui.add_space(6.0);
+                egui::ScrollArea::vertical()
+                    .max_height(340.0)
+                    .show(ui, |ui| {
+                        for (pos, i) in found.iter().enumerate() {
+                            let c = COMMANDS[*i];
+                            let r = ui.add_sized(
+                                [ui.available_width(), 30.0],
+                                egui::Button::selectable(pos == sel, cmd_label(c))
+                                    .frame_when_inactive(false),
+                            );
+                            if r.clicked() {
+                                run = Some(c);
+                            }
+                        }
+                        if found.is_empty() {
+                            ui.label(tr!("Nessun comando corrisponde.", "No command matches."));
+                        }
+                    });
+                ui.label(
+                    RichText::new(tr!(
+                        "Frecce per scegliere, Invio per eseguire, Esc per chiudere.",
+                        "Arrows to choose, Enter to run, Esc to close."
+                    ))
+                    .small()
+                    .color(ui.visuals().weak_text_color()),
+                );
+            });
+        if let Some(c) = run {
+            self.ex.palette = false;
+            self.run_cmd(ctx, c);
+        }
+    }
+
+    fn shortcuts_window(&mut self, ctx: &egui::Context) {
+        if !self.ex.shortcuts {
+            return;
+        }
+        let rows: [(&str, &str); 10] = [
+            (
+                "Ctrl+1 … Ctrl+4",
+                tr!(
+                    "Scarica, Code, Torrent, Impostazioni",
+                    "Download, Queues, Torrent, Settings"
+                ),
+            ),
+            ("Ctrl+Invio", tr!("Scarica", "Download")),
+            ("Ctrl+K", tr!("Barra dei comandi", "Command bar")),
+            ("Ctrl+F", tr!("Cerca nell'elenco", "Search the list")),
+            ("F1", tr!("Questa finestra", "This window")),
+            (
+                "Ctrl + / Ctrl −",
+                tr!(
+                    "Ingrandisci o riduci il testo",
+                    "Make the text larger or smaller"
+                ),
+            ),
+            (
+                "Tab / Maiusc+Tab",
+                tr!("Passa da un comando all'altro", "Move between controls"),
+            ),
+            (
+                "Invio o Spazio",
+                tr!(
+                    "Scegli la voce o premi il pulsante",
+                    "Choose the item or press the button"
+                ),
+            ),
+            (
+                "Frecce",
+                tr!(
+                    "Muoviti nei menu e nella barra dei comandi",
+                    "Move in menus and the command bar"
+                ),
+            ),
+            (
+                "Esc",
+                tr!("Chiudi la finestra aperta", "Close the open window"),
+            ),
+        ];
+        let mut open = true;
+        egui::Window::new(tr!("Scorciatoie da tastiera", "Keyboard shortcuts"))
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .show(ctx, |ui| {
+                egui::Grid::new("shortcuts")
+                    .num_columns(2)
+                    .spacing([24.0, 6.0])
+                    .show(ui, |ui| {
+                        for (k, d) in rows {
+                            ui.label(RichText::new(k).strong());
+                            ui.label(d);
+                            ui.end_row();
+                        }
+                    });
+            });
+        if !open || ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            self.ex.shortcuts = false;
+        }
+    }
+
+    fn site_window(&mut self, ctx: &egui::Context) {
+        let Some(site) = self.ex.site.as_mut() else {
+            return;
+        };
+        // risposta della ricerca
+        if let SiteState::Loading(rx) = &site.state {
+            match rx.try_recv() {
+                Ok(Ok(v)) => {
+                    site.state = SiteState::Ready(v.into_iter().map(|f| (f, true)).collect())
+                }
+                Ok(Err(e)) => site.state = SiteState::Failed(e),
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    ctx.request_repaint_after(Duration::from_millis(200))
+                }
+                Err(_) => site.state = SiteState::Failed(String::new()),
+            }
+        }
+        let mut open = true;
+        let mut add: Option<Vec<String>> = None;
+        let mut search = false;
+        egui::Window::new(tr!("File di una pagina web", "Files on a web page"))
+            .open(&mut open)
+            .collapsible(false)
+            .default_width(560.0)
+            .show(ctx, |ui| {
+                ui.label(tr!(
+                    "Incolla l'indirizzo di una pagina: Dropall cerca i file che contiene (documenti, musica, video, archivi, programmi, immagini).",
+                    "Paste the address of a page: Dropall looks for the files it links to (documents, music, video, archives, programs, images)."
+                ));
+                ui.horizontal(|ui| {
+                    let r = ui.add(
+                        egui::TextEdit::singleline(&mut site.url)
+                            .hint_text("https://…")
+                            .desired_width(380.0),
+                    );
+                    let go = ui.button(tr!("Cerca i file", "Find files")).clicked()
+                        || (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+                    search = go && !site.url.trim().is_empty();
+                });
+                match &mut site.state {
+                    SiteState::Idle => {}
+                    SiteState::Loading(_) => {
+                        ui.label(tr!("Cerco…", "Searching…"));
+                    }
+                    SiteState::Failed(e) => {
+                        ui.colored_label(
+                            super::WARN,
+                            if e.is_empty() {
+                                tr!("Non sono riuscito a leggere la pagina.", "Could not read the page.").to_string()
+                            } else {
+                                e.clone()
+                            },
+                        );
+                    }
+                    SiteState::Ready(list) => {
+                        if list.is_empty() {
+                            ui.label(tr!("Nessun file trovato in questa pagina.", "No files found on this page."));
+                        } else {
+                            ui.horizontal(|ui| {
+                                if ui.small_button(tr!("Seleziona tutti", "Select all")).clicked() {
+                                    list.iter_mut().for_each(|(_, b)| *b = true);
+                                }
+                                if ui.small_button(tr!("Nessuno", "None")).clicked() {
+                                    list.iter_mut().for_each(|(_, b)| *b = false);
+                                }
+                            });
+                            egui::ScrollArea::vertical().max_height(280.0).show(ui, |ui| {
+                                for (f, on) in list.iter_mut() {
+                                    ui.checkbox(on, &f.name);
+                                }
+                            });
+                            let n = list.iter().filter(|(_, b)| *b).count();
+                            ui.add_enabled_ui(n > 0, |ui| {
+                                if ui
+                                    .button(match n {
+                                        1 => tr!("Aggiungi 1 file", "Add 1 file").to_string(),
+                                        n => tr!(format!("Aggiungi {n} file"), format!("Add {n} files")),
+                                    })
+                                    .clicked()
+                                {
+                                    add = Some(
+                                        list.iter().filter(|(_, b)| *b).map(|(f, _)| f.url.clone()).collect(),
+                                    );
+                                }
+                            });
+                        }
+                    }
+                }
+            });
+        if search {
+            let url = site.url.trim().to_string();
+            let url = if url.contains("://") {
+                url
+            } else {
+                format!("https://{url}")
+            };
+            let (tx, rx) = channel();
+            let repaint = ctx.clone();
+            std::thread::spawn(move || {
+                let r = crate::net::get_text(&url)
+                    .map(|html| extras::extract_links(&html, &url))
+                    .map_err(|e| e.to_string());
+                let _ = tx.send(r);
+                repaint.request_repaint();
+            });
+            site.state = SiteState::Loading(rx);
+        }
+        if !open {
+            self.ex.site = None;
+        }
+        if let Some(urls) = add {
+            let queues = self.dm.snapshot().queues;
+            if !queues.iter().any(|q| q.id == self.dm_ui.queue) {
+                self.dm_ui.queue = queues.first().map(|q| q.id).unwrap_or(1);
+            }
+            let q = self.dm_ui.queue;
+            if self.add_file_downloads(&urls, q, 0) > 0 {
+                self.dm.start_queue(q);
+                self.ex.site = None;
+                self.go_to(ctx, Page::Download);
+            }
+        }
+    }
+
+    /// Quando tutto è finito esegue l'azione scelta, dopo un conto alla rovescia annullabile.
+    fn after_all_tick(&mut self, ctx: &egui::Context) {
+        if self.ex.after_all == AfterAll::Nothing {
+            return;
+        }
+        let busy = self.running
+            || !self.media_queue.is_empty()
+            || self.dm.any_active()
+            || self.hub.any_active();
+        if busy {
+            self.ex.armed = true;
+            self.ex.countdown = None;
+            return;
+        }
+        if self.ex.countdown.is_none() && self.ex.armed {
+            self.ex.countdown = Some(Instant::now());
+            self.ex.armed = false;
+        }
+        let Some(t0) = self.ex.countdown else {
+            return;
+        };
+        let left = GRACE_SECS.saturating_sub(t0.elapsed().as_secs());
+        let action = self.ex.after_all;
+        let mut cancel = false;
+        egui::Window::new(tr!("Download finiti", "Downloads finished"))
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .collapsible(false)
+            .resizable(false)
+            .show(ctx, |ui| {
+                ui.label(format!(
+                    "{}: {} ({} s)",
+                    tr!("Tra poco", "Soon"),
+                    action.label().to_lowercase(),
+                    left
+                ));
+                if ui.button(tr!("Annulla", "Cancel")).clicked() {
+                    cancel = true;
+                }
+            });
+        if cancel {
+            self.set_after_all(AfterAll::Nothing);
+            return;
+        }
+        if left == 0 {
+            self.set_after_all(AfterAll::Nothing);
+            match action {
+                AfterAll::Quit => {
+                    self.quit_requested = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+                a => {
+                    if let Some((prog, args)) = extras::power_command(a, std::env::consts::OS) {
+                        let _ = crate::tools::command(prog).args(args).spawn();
+                    }
+                }
+            }
+        } else {
+            ctx.request_repaint_after(Duration::from_millis(500));
+        }
+    }
+
+    /// Scheda delle impostazioni con rete, categorie, avvio e azione a fine download.
+    pub(super) fn network_card(&mut self, ui: &mut egui::Ui) {
+        card(ui, |ui| {
+            let weak = ui.visuals().weak_text_color();
+            ui.label(RichText::new(tr!("Rete e sistema", "Network and system")).strong());
+            ui.horizontal(|ui| {
+                let modes = [
+                    ("system", tr!("Quello del sistema", "System proxy")),
+                    ("none", tr!("Nessuno", "None")),
+                    ("custom", tr!("Personalizzato", "Custom")),
+                ];
+                let cur = modes
+                    .iter()
+                    .find(|(v, _)| *v == self.cfg.proxy_mode)
+                    .map(|(_, l)| *l)
+                    .unwrap_or(modes[0].1);
+                egui::ComboBox::from_label(tr!("Proxy", "Proxy"))
+                    .selected_text(cur)
+                    .show_ui(ui, |ui| {
+                        for (v, l) in modes {
+                            ui.selectable_value(&mut self.cfg.proxy_mode, v.to_string(), l);
+                        }
+                    });
+                if self.cfg.proxy_mode == "custom" {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.cfg.proxy_url)
+                            .hint_text("http://host:8080  /  socks5://host:1080")
+                            .desired_width(280.0),
+                    );
+                }
+            });
+            ui.checkbox(
+                &mut self.cfg.auto_categories,
+                tr!(
+                    "Smista i file scaricati in sottocartelle per tipo (Video, Musica, Documenti…)",
+                    "Sort downloaded files into folders by type (Video, Music, Documents…)"
+                ),
+            );
+            let before = self.cfg.autostart;
+            ui.checkbox(
+                &mut self.cfg.autostart,
+                tr!(
+                    "Avvia Dropall con il computer",
+                    "Start Dropall with the computer"
+                ),
+            );
+            if before != self.cfg.autostart {
+                if let Err(e) = extras::set_autostart(self.cfg.autostart) {
+                    self.cfg.autostart = before;
+                    self.sr_say(&format!("{e}"));
+                }
+            }
+            ui.horizontal(|ui| {
+                egui::ComboBox::from_label(tr!(
+                    "Quando finiscono tutti i download",
+                    "When all downloads finish"
+                ))
+                .selected_text(self.ex.after_all.label())
+                .show_ui(ui, |ui| {
+                    for a in AfterAll::ALL {
+                        if ui
+                            .selectable_label(self.ex.after_all == a, a.label())
+                            .clicked()
+                        {
+                            self.set_after_all(a);
+                        }
+                    }
+                });
+            });
+            ui.label(
+                RichText::new(tr!(
+                    "Vale solo per questa volta: prima di agire ti avviso e puoi annullare.",
+                    "Only for this time: I warn you first and you can cancel."
+                ))
+                .small()
+                .color(weak),
+            );
+            if let Some(h) = crate::tools::custom_home() {
+                ui.label(
+                    RichText::new(format!(
+                        "{} {}",
+                        tr!(
+                            "Modalità portatile: i dati sono in",
+                            "Portable mode: data is in"
+                        ),
+                        h.display()
+                    ))
+                    .small()
+                    .color(weak),
+                );
+            }
+            ui.horizontal_wrapped(|ui| {
+                let ctx = ui.ctx().clone();
+                for c in [
+                    Cmd::SiteFiles,
+                    Cmd::Import,
+                    Cmd::Export,
+                    Cmd::Shortcuts,
+                    Cmd::Report,
+                ] {
+                    if ui.button(cmd_label(c)).clicked() {
+                        self.run_cmd(&ctx, c);
+                    }
+                }
+            });
+        });
+    }
+}

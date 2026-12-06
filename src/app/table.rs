@@ -60,11 +60,24 @@ pub(super) enum Mode {
 }
 
 thread_local! {
+    /// testo cercato nell'elenco: le voci che non lo contengono non si disegnano
+    static FILTER: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
     static MODE: std::cell::Cell<Mode> = const { std::cell::Cell::new(Mode::List) };
     /// la voce scelta nell'elenco (tipo + nome)
     static SEL: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
     /// le voci viste nell'ultimo disegno dell'elenco, per scegliere la prima se la scelta sparisce
     static KEYS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+pub(super) fn set_filter(f: &str) {
+    FILTER.with(|c| *c.borrow_mut() = f.trim().to_lowercase());
+}
+
+fn hidden_by_filter(name: &str) -> bool {
+    FILTER.with(|c| {
+        let f = c.borrow();
+        !f.is_empty() && !name.to_lowercase().contains(f.as_str())
+    })
 }
 
 pub(super) fn set_mode(m: Mode) {
@@ -114,6 +127,9 @@ pub(super) fn row(ui: &mut egui::Ui, r: &Row, actions: impl FnOnce(&mut egui::Ui
 
 /// Voce compatta: nome, stato e una sottile barra di avanzamento.
 fn list_item(ui: &mut egui::Ui, r: &Row, key: String) {
+    if hidden_by_filter(&r.name) {
+        return;
+    }
     KEYS.with(|k| k.borrow_mut().push(key.clone()));
     let selected = SEL.with(|s| *s.borrow() == key);
     let weak = ui.visuals().weak_text_color();

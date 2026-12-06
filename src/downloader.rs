@@ -245,6 +245,10 @@ fn probe_playlist_title(
     if !cfg.cookies_browser.is_empty() {
         add(&mut a, &["--cookies-from-browser", &cfg.cookies_browser]);
     }
+    a.extend(crate::net::ytdlp_proxy_args(
+        &cfg.proxy_mode,
+        &cfg.proxy_url,
+    ));
     a.push("--".into());
     a.push(job.target.clone());
 
@@ -398,6 +402,10 @@ fn build_args(job: &Job, cfg: &Config, tools: &Toolset) -> Vec<String> {
     if !cfg.cookies_browser.is_empty() {
         add(&mut a, &["--cookies-from-browser", &cfg.cookies_browser]);
     }
+    a.extend(crate::net::ytdlp_proxy_args(
+        &cfg.proxy_mode,
+        &cfg.proxy_url,
+    ));
     a.push("--".into());
     a.push(job.target.clone());
     a

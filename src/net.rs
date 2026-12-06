@@ -9,13 +9,49 @@ use std::time::Duration;
 
 pub const USER_AGENT: &str = concat!("Dropall/", env!("CARGO_PKG_VERSION"));
 
+static PROXY: std::sync::RwLock<(String, String)> =
+    std::sync::RwLock::new((String::new(), String::new()));
+
+/// Imposta il proxy per le richieste di Dropall: `system` (predefinito), `none` o `custom`.
+pub fn set_proxy(mode: &str, url: &str) {
+    if let Ok(mut p) = PROXY.write() {
+        *p = (mode.to_string(), url.trim().to_string());
+    }
+}
+
+/// Applica il proxy scelto a un costruttore di agenti.
+pub fn with_proxy(
+    b: ureq::config::ConfigBuilder<ureq::typestate::AgentScope>,
+) -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
+    let (mode, url) = PROXY.read().map(|p| p.clone()).unwrap_or_default();
+    match mode.as_str() {
+        "none" => b.proxy(None),
+        "custom" if !url.is_empty() => match ureq::Proxy::new(&url) {
+            Ok(p) => b.proxy(Some(p)),
+            Err(_) => b,
+        },
+        _ => b,
+    }
+}
+
+/// Opzioni di yt-dlp per il proxy.
+pub fn ytdlp_proxy_args(mode: &str, url: &str) -> Vec<String> {
+    match mode {
+        "none" => vec!["--proxy".into(), String::new()],
+        "custom" if !url.trim().is_empty() => vec!["--proxy".into(), url.trim().to_string()],
+        _ => Vec::new(),
+    }
+}
+
 fn agent() -> ureq::Agent {
     // ureq 3 legge da solo le variabili d'ambiente del proxy (HTTPS_PROXY...).
-    ureq::Agent::config_builder()
-        .user_agent(USER_AGENT)
-        .timeout_connect(Some(Duration::from_secs(15)))
-        .build()
-        .into()
+    with_proxy(
+        ureq::Agent::config_builder()
+            .user_agent(USER_AGENT)
+            .timeout_connect(Some(Duration::from_secs(15))),
+    )
+    .build()
+    .into()
 }
 
 pub fn get_json(url: &str) -> Result<serde_json::Value> {

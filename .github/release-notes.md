@@ -9,6 +9,9 @@ Videos, music, files and torrents: paste a link, press a button, and Dropall doe
 </p>
 
 ### What's new
+- **Command bar and shortcuts.** Press Ctrl+K and type what you want to do (pause or resume everything, search, import a list, open the folder…). F1 lists every shortcut, Ctrl+F searches the download list.
+- **Files on a web page, import and export.** Paste a page address and pick which files to download; import or export lists of links as a text file; optionally sort files into folders by type (Video, Music, Documents…).
+- **Network and system.** Proxy (system, none or custom), start with the computer, portable mode (a `portable.txt` beside the program), a *Report a problem* button, and an action when all downloads finish (close, sleep or shut down, with 20 seconds to cancel).
 - **Download in three steps.** The Download page now guides you: paste the link, choose what you want (just the music, the video or something else), choose the folder, then press one big button. On wide windows a *Downloading* panel on the right shows what is running.
 - **A new download list, “Compass”.** A compact list on the left, and on the right the details of the selected download (status, speed, size) with its buttons. You can pick a download from the keyboard too, and on narrow windows the details move below the list.
 - **Video queue.** You can add new playlists and video links while another list is still downloading: they wait as *Queued*, start by themselves one after another, and can be removed from the queue.

@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 fn info_path() -> Option<PathBuf> {
-    crate::tools::project_dirs().map(|d| d.config_dir().join("instance.json"))
+    crate::tools::config_dir().map(|d| d.join("instance.json"))
 }
 
 /// Elementi da aprire presenti negli argomenti: magnet, .torrent (percorsi resi assoluti).

@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::thread;
 
 mod dm_tab;
+mod extras_ui;
 mod home;
 mod legal;
 mod shell;
@@ -227,6 +228,8 @@ pub struct App {
     show_legal: bool,
     /// finestra delle novità, e dalla versione da cui elencarle (vuoto = le ultime)
     show_news: bool,
+    /// barra dei comandi, scorciatoie, ricerca, file di una pagina, azione a fine download
+    ex: extras_ui::ExtraUi,
     news_since: String,
     /// la finestra è il promemoria periodico, non una consultazione volontaria
     legal_reminder: bool,
@@ -286,7 +289,7 @@ impl App {
         let legal_due = legal::reminder_due(cfg.terms_accepted, cfg.launch_count);
         let dm = {
             let ctx = cc.egui_ctx.clone();
-            let path = tools::project_dirs().map(|d| d.config_dir().join("downloads.json"));
+            let path = tools::config_dir().map(|d| d.join("downloads.json"));
             dm::Manager::new(path, move || ctx.request_repaint())
         };
         dm.set_speed_limit_kbps(cfg.speed_limit_kbps);
@@ -320,6 +323,7 @@ impl App {
             show_licenses: false,
             show_legal: legal_due,
             show_news,
+            ex: extras_ui::ExtraUi::default(),
             news_since,
             legal_reminder: legal_due,
             blocklist_status: String::new(),
@@ -742,7 +746,10 @@ impl eframe::App for App {
         self.licenses_window(ctx);
         self.legal_window(ctx);
         self.whatsnew_window(ctx);
+        crate::net::set_proxy(&self.cfg.proxy_mode, &self.cfg.proxy_url);
         self.page_shortcuts(ctx);
+        self.extra_shortcuts(ctx);
+        self.extra_windows(ctx);
         // le velocità e le percentuali dei torrent si aggiornano anche senza input
         if self.hub.is_running() {
             ctx.request_repaint_after(std::time::Duration::from_millis(500));

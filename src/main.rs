@@ -7,6 +7,7 @@ mod blocklist;
 mod config;
 mod dm;
 mod downloader;
+mod extras;
 mod i18n;
 mod ipc;
 mod net;

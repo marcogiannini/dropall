@@ -521,7 +521,7 @@ impl App {
                 );
             }
         });
-        if paste {
+        if paste || std::mem::take(&mut self.ex.paste_pending) {
             ui.memory_mut(|m| m.request_focus(field_id));
             ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
         }
@@ -572,13 +572,8 @@ impl App {
             } else {
                 self.dl.speed_limit_kbps
             };
-            let n = self.dm.add_limited(
-                &files.join("\n"),
-                &self.dl.dm_dir,
-                self.dm_ui.queue,
-                self.dl.dm_connections,
-                own,
-            );
+            let queue = self.dm_ui.queue;
+            let n = self.add_file_downloads(&files, queue, own);
             if n > 0 {
                 self.dm.start_queue(self.dm_ui.queue);
             } else {
@@ -786,6 +781,32 @@ impl App {
         tors: &[crate::torrent::TorrentItem],
         (active, done, failed): (usize, usize, usize),
     ) {
+        // ricerca nell'elenco (Ctrl+F)
+        ui.horizontal(|ui| {
+            let r = ui.add(
+                egui::TextEdit::singleline(&mut self.ex.find)
+                    .hint_text(tr!(
+                        "Cerca nell'elenco (Ctrl+F)",
+                        "Search the list (Ctrl+F)"
+                    ))
+                    .desired_width(260.0),
+            );
+            r.widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::Role::TextInput,
+                    true,
+                    tr!("Cerca nell'elenco", "Search the list"),
+                )
+            });
+            if std::mem::take(&mut self.ex.find_focus) {
+                r.request_focus();
+            }
+            if !self.ex.find.is_empty() && ui.button(tr!("Cancella", "Clear")).clicked() {
+                self.ex.find.clear();
+            }
+        });
+        super::table::set_filter(&self.ex.find);
+        ui.add_space(6.0);
         // 1. avanzamento: subito sotto il pulsante Scarica
         ui.horizontal(|ui| {
             ui.label(

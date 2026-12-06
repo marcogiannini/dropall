@@ -63,6 +63,13 @@ pub struct Config {
     pub sr_announce: u8,
     /// ultima versione di cui l'utente ha visto le novità
     pub last_seen_version: String,
+    /// smista i file scaricati in sottocartelle per tipo (Video, Musica, Documenti…)
+    pub auto_categories: bool,
+    /// proxy: «system» (usa quello del sistema), «none» (nessuno) o «custom» (indirizzo in `proxy_url`)
+    pub proxy_mode: String,
+    pub proxy_url: String,
+    /// avvia Dropall con il sistema
+    pub autostart: bool,
 }
 
 impl Default for Config {
@@ -91,6 +98,10 @@ impl Default for Config {
             norm_clip: true,
             sr_announce: 1,
             last_seen_version: String::new(),
+            auto_categories: false,
+            proxy_mode: "system".into(),
+            proxy_url: String::new(),
+            autostart: false,
             dm_connections: 8,
             speed_limit_kbps: 0,
             out_dir,
@@ -108,7 +119,7 @@ impl Default for Config {
 }
 
 fn path() -> Option<PathBuf> {
-    crate::tools::project_dirs().map(|d| d.config_dir().join("config.json"))
+    crate::tools::config_dir().map(|d| d.join("config.json"))
 }
 
 impl Config {
