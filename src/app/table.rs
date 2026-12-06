@@ -61,12 +61,66 @@ pub(super) enum Mode {
 
 thread_local! {
     /// testo cercato nell'elenco: le voci che non lo contengono non si disegnano
+    static TYPE: std::cell::Cell<Option<TypeSel>> = const { std::cell::Cell::new(None) };
     static FILTER: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
     static MODE: std::cell::Cell<Mode> = const { std::cell::Cell::new(Mode::List) };
     /// la voce scelta nell'elenco (tipo + nome)
     static SEL: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
     /// le voci viste nell'ultimo disegno dell'elenco, per scegliere la prima se la scelta sparisce
     static KEYS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Tipo di download scelto nella barra laterale.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum TypeSel {
+    Media,
+    Documents,
+    Archives,
+    Programs,
+    Images,
+    Torrent,
+}
+
+impl TypeSel {
+    pub(super) const ALL: [TypeSel; 6] = [
+        TypeSel::Media,
+        TypeSel::Documents,
+        TypeSel::Archives,
+        TypeSel::Programs,
+        TypeSel::Images,
+        TypeSel::Torrent,
+    ];
+
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            TypeSel::Media => crate::tr!("Video e musica", "Video & music"),
+            TypeSel::Documents => crate::tr!("Documenti", "Documents"),
+            TypeSel::Archives => crate::tr!("Compressi", "Compressed"),
+            TypeSel::Programs => crate::tr!("Programmi", "Programs"),
+            TypeSel::Images => crate::tr!("Immagini", "Images"),
+            TypeSel::Torrent => "Torrent",
+        }
+    }
+
+    pub(super) fn matches(self, kind: Kind, name: &str) -> bool {
+        use crate::extras::{category_of, Category};
+        let c = category_of(name);
+        match self {
+            TypeSel::Media => {
+                kind == Kind::Media
+                    || (kind == Kind::File && matches!(c, Category::Video | Category::Music))
+            }
+            TypeSel::Torrent => kind == Kind::Torrent,
+            TypeSel::Documents => kind == Kind::File && c == Category::Documents,
+            TypeSel::Archives => kind == Kind::File && c == Category::Archives,
+            TypeSel::Programs => kind == Kind::File && c == Category::Programs,
+            TypeSel::Images => kind == Kind::File && c == Category::Images,
+        }
+    }
+}
+
+pub(super) fn set_type(t: Option<TypeSel>) {
+    TYPE.with(|c| c.set(t));
 }
 
 pub(super) fn set_filter(f: &str) {
@@ -127,7 +181,11 @@ pub(super) fn row(ui: &mut egui::Ui, r: &Row, actions: impl FnOnce(&mut egui::Ui
 
 /// Voce compatta: nome, stato e una sottile barra di avanzamento.
 fn list_item(ui: &mut egui::Ui, r: &Row, key: String) {
-    if hidden_by_filter(&r.name) {
+    if hidden_by_filter(&r.name)
+        || TYPE
+            .with(|c| c.get())
+            .is_some_and(|t| !t.matches(r.kind, &r.name))
+    {
         return;
     }
     KEYS.with(|k| k.borrow_mut().push(key.clone()));

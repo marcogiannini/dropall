@@ -94,6 +94,7 @@ pub enum Class {
 pub enum Filter {
     #[default]
     All,
+    Active,
     Done,
     Failed,
 }
@@ -102,7 +103,8 @@ impl Filter {
     /// Nello storico finiscono solo i download conclusi, con successo o con un errore.
     pub fn accepts(self, c: Class) -> bool {
         match self {
-            Filter::All => c != Class::Active,
+            Filter::All => true,
+            Filter::Active => c == Class::Active,
             Filter::Done => c == Class::Done,
             Filter::Failed => c == Class::Failed,
         }
@@ -115,6 +117,8 @@ pub struct HomeUi {
     /// tipo scelto a mano al posto di quello riconosciuto
     pub forced: Option<Kind>,
     pub filter: Filter,
+    /// tipo scelto nella barra laterale (None = tutti)
+    pub kind_sel: Option<super::table::TypeSel>,
     pub page: Page,
     /// mostra le opzioni di questo download anche senza un link incollato
     pub show_options: bool,
@@ -728,10 +732,57 @@ impl App {
             return;
         }
 
-        let avail = ui.available_width();
-        let wide = avail >= 760.0;
+        let counts = [active + done + failed, active, done, failed];
+        let mut avail = ui.available_width();
+        let side = avail >= 1020.0;
         let gap = 16.0;
-        let left_w = if wide { 360.0 } else { avail };
+        if side {
+            // barra delle viste a sinistra
+            ui.horizontal_top(|ui| {
+                ui.allocate_ui_with_layout(
+                    egui::vec2(180.0, 0.0),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        ui.set_width(180.0);
+                        self.views_panel(ui, counts, false);
+                    },
+                );
+                ui.add_space(gap);
+                let w = avail - 180.0 - gap;
+                ui.allocate_ui_with_layout(
+                    egui::vec2(w, 0.0),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        ui.set_width(w);
+                        self.list_columns(ui, &snap, &tors, (active, done, failed), w);
+                    },
+                );
+            });
+            return;
+        }
+        self.views_panel(ui, counts, true);
+        ui.add_space(8.0);
+        avail = ui.available_width();
+        self.list_columns(ui, &snap, &tors, (active, done, failed), avail);
+    }
+
+    /// Elenco e dettaglio, affiancati se c'è posto.
+    fn list_columns(
+        &mut self,
+        ui: &mut egui::Ui,
+        snap: &crate::dm::Snapshot,
+        tors: &[crate::torrent::TorrentItem],
+        (active, done, failed): (usize, usize, usize),
+        avail: f32,
+    ) {
+        let (snap, tors) = (snap.clone(), tors.to_vec());
+        let wide = avail >= 700.0;
+        let gap = 16.0;
+        let left_w = if wide {
+            (avail * 0.5).min(380.0)
+        } else {
+            avail
+        };
         let right_w = if wide { avail - left_w - gap } else { avail };
         super::table::begin_list();
         super::table::set_mode(super::table::Mode::List);
@@ -773,7 +824,78 @@ impl App {
         }
     }
 
-    /// Colonna dell'elenco: «In corso» e storico con i filtri.
+    /// Viste: per stato e per tipo di file. In una finestra stretta diventano righe di pulsanti.
+    fn views_panel(&mut self, ui: &mut egui::Ui, counts: [usize; 4], horizontal: bool) {
+        let views = [
+            (Filter::All, tr!("Tutti", "All"), counts[0]),
+            (Filter::Active, tr!("In corso", "In progress"), counts[1]),
+            (Filter::Done, tr!("Completati", "Completed"), counts[2]),
+            (Filter::Failed, tr!("Con errori", "With errors"), counts[3]),
+        ];
+        let body = |ui: &mut egui::Ui, this: &mut Self| {
+            for (f, label, n) in views {
+                let sel = this.home.filter == f;
+                let r = accent_toggle(
+                    ui,
+                    sel,
+                    RichText::new(format!(" {label} ({n}) ")).size(15.0),
+                );
+                r.widget_info(|| {
+                    egui::WidgetInfo::selected(
+                        egui::Role::RadioButton,
+                        true,
+                        sel,
+                        format!("{label}, {n}"),
+                    )
+                });
+                if r.clicked() {
+                    this.home.filter = f;
+                }
+            }
+            if !horizontal {
+                ui.add_space(10.0);
+                ui.label(
+                    RichText::new(tr!("TIPO DI FILE", "FILE TYPE"))
+                        .small()
+                        .color(ui.visuals().weak_text_color()),
+                );
+            }
+            let all_sel = this.home.kind_sel.is_none();
+            if accent_toggle(
+                ui,
+                all_sel,
+                RichText::new(tr!(" Ogni tipo ", " Any type ")).size(15.0),
+            )
+            .clicked()
+            {
+                this.home.kind_sel = None;
+            }
+            for t in super::table::TypeSel::ALL {
+                let sel = this.home.kind_sel == Some(t);
+                let r = accent_toggle(
+                    ui,
+                    sel,
+                    RichText::new(format!(" {} ", t.label())).size(15.0),
+                );
+                r.widget_info(|| {
+                    egui::WidgetInfo::selected(egui::Role::RadioButton, true, sel, t.label())
+                });
+                if r.clicked() {
+                    this.home.kind_sel = if sel { None } else { Some(t) };
+                }
+            }
+        };
+        if horizontal {
+            ui.horizontal_wrapped(|ui| body(ui, self));
+        } else {
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 4.0;
+                body(ui, self)
+            });
+        }
+    }
+
+    /// Colonna dell'elenco: un solo elenco, filtrato dalla vista scelta.
     fn master_list(
         &mut self,
         ui: &mut egui::Ui,
@@ -807,51 +929,27 @@ impl App {
         });
         super::table::set_filter(&self.ex.find);
         ui.add_space(6.0);
-        // 1. avanzamento: subito sotto il pulsante Scarica
+        let filter = self.home.filter;
         ui.horizontal(|ui| {
             ui.label(
-                RichText::new(tr!("In corso", "In progress"))
-                    .size(17.0)
-                    .strong(),
+                RichText::new(match filter {
+                    Filter::All => tr!("Tutti i download", "All downloads"),
+                    Filter::Active => tr!("In corso", "In progress"),
+                    Filter::Done => tr!("Completati", "Completed"),
+                    Filter::Failed => tr!("Con errori", "With errors"),
+                })
+                .size(17.0)
+                .strong(),
             );
-            ui.label(
-                RichText::new(format!("({active})"))
-                    .size(15.0)
+            if active > 0 {
+                ui.label(
+                    RichText::new(tr!(
+                        format!("{active} in corso"),
+                        format!("{active} running")
+                    ))
+                    .size(14.0)
                     .color(super::ACCENT_TEXT),
-            );
-        });
-        ui.add_space(4.0);
-        if active == 0 {
-            ui.label(
-                RichText::new(tr!(
-                    "Nessun download in corso.",
-                    "Nothing downloading right now."
-                ))
-                .color(ui.visuals().weak_text_color()),
-            );
-        } else {
-            super::table::table(ui, |ui| {
-                self.rows(ui, snap, tors, |c| c == Class::Active);
-            });
-        }
-        ui.add_space(16.0);
-
-        // 2. storico: finiti bene o male, con i filtri
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(tr!("Storico", "History")).size(17.0).strong());
-            ui.add_space(6.0);
-            for (f, label, n) in [
-                (Filter::All, tr!("Tutti", "All"), done + failed),
-                (Filter::Done, tr!("Completati", "Completed"), done),
-                (Filter::Failed, tr!("Con errori", "With errors"), failed),
-            ] {
-                let selected = self.home.filter == f;
-                let text = RichText::new(format!("  {label} ({n})  "))
-                    .size(15.0)
-                    .strong();
-                if accent_toggle(ui, selected, text).clicked() {
-                    self.home.filter = f;
-                }
+                );
             }
         });
         ui.label(
@@ -862,20 +960,21 @@ impl App {
             .small()
             .color(ui.visuals().weak_text_color()),
         );
-        ui.add_space(8.0);
-        let filter = self.home.filter;
-        let in_history = match filter {
-            Filter::All => done + failed,
+        ui.add_space(6.0);
+        let in_view = match filter {
+            Filter::All => active + done + failed,
+            Filter::Active => active,
             Filter::Done => done,
             Filter::Failed => failed,
         };
-        if in_history == 0 {
+        super::table::set_type(self.home.kind_sel);
+        if in_view == 0 {
             empty_state(
                 ui,
-                tr!("Storico vuoto", "Nothing in the history"),
+                tr!("Niente qui", "Nothing here"),
                 tr!(
-                    "Qui compaiono i download finiti, o quelli andati male.",
-                    "Finished downloads, and those that went wrong, show up here."
+                    "Cambia vista a sinistra per vedere gli altri download.",
+                    "Change the view on the left to see the other downloads."
                 ),
             );
         } else {
@@ -1101,9 +1200,8 @@ mod tests {
 
     #[test]
     fn filters_split_done_from_the_rest() {
-        // nello storico non entra mai ciò che è ancora in corso
-        assert!(!Filter::All.accepts(Class::Active));
-        assert!(Filter::All.accepts(Class::Done) && Filter::All.accepts(Class::Failed));
+        assert!(Filter::All.accepts(Class::Active) && Filter::All.accepts(Class::Done));
+        assert!(Filter::Active.accepts(Class::Active) && !Filter::Active.accepts(Class::Done));
         assert!(Filter::Done.accepts(Class::Done) && !Filter::Done.accepts(Class::Failed));
         assert!(Filter::Failed.accepts(Class::Failed) && !Filter::Failed.accepts(Class::Done));
     }
