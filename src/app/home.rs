@@ -152,6 +152,8 @@ pub struct HomeUi {
     pub forced: Option<Kind>,
     pub filter: Filter,
     pub when: When,
+    /// la sezione «Tipo» della barra laterale è aperta
+    pub types_open: bool,
     /// tipo scelto nella barra laterale (None = tutti)
     pub kind_sel: Option<super::table::TypeSel>,
     pub page: Page,
@@ -934,12 +936,46 @@ impl App {
                 }
             }
             if !horizontal {
+                // sezione chiusa: mostra solo il tipo scelto
                 ui.add_space(10.0);
-                ui.label(
-                    RichText::new(tr!("TIPO DI FILE", "FILE TYPE"))
-                        .small()
-                        .color(ui.visuals().weak_text_color()),
+                let cur = this
+                    .home
+                    .kind_sel
+                    .map(|t| t.label())
+                    .unwrap_or(tr!("ogni tipo", "any type"));
+                let open = this.home.types_open;
+                let text = format!(
+                    "{}: {} {}",
+                    tr!("Tipo", "Type"),
+                    cur,
+                    if open { "−" } else { "+" }
                 );
+                let r = ui.add_sized(
+                    [ui.available_width(), 34.0],
+                    egui::Button::new(RichText::new(text).size(15.0)).truncate(),
+                );
+                r.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::Role::Button,
+                        true,
+                        format!(
+                            "{}: {}, {}",
+                            tr!("Tipo di file", "File type"),
+                            cur,
+                            if open {
+                                tr!("aperto", "expanded")
+                            } else {
+                                tr!("chiuso", "collapsed")
+                            }
+                        ),
+                    )
+                });
+                if r.clicked() {
+                    this.home.types_open = !open;
+                }
+                if !this.home.types_open {
+                    return;
+                }
             }
             let all_sel = this.home.kind_sel.is_none();
             if accent_toggle(
