@@ -53,7 +53,7 @@ fn main() -> eframe::Result {
 
     let mut viewport = eframe::egui::ViewportBuilder::default()
         .with_title("Dropall")
-        .with_inner_size([1080.0, 780.0])
+        .with_inner_size([1280.0, 800.0])
         .with_min_inner_size([820.0, 560.0]);
     if let Some(icon) = window_icon() {
         viewport = viewport.with_icon(std::sync::Arc::new(icon));

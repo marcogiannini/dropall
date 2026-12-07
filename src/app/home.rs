@@ -818,7 +818,7 @@ impl App {
             failed,
         ];
         let mut avail = ui.available_width();
-        let side = avail >= 1020.0;
+        let side = avail >= 860.0;
         let gap = 16.0;
         if side {
             // barra delle viste a sinistra

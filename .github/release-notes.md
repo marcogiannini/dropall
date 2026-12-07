@@ -9,6 +9,7 @@ Videos, music, files and torrents: paste a link, press a button, and Dropall doe
 </p>
 
 ### What's new
+- **Sidebar in medium windows.** The sidebar with the views and the file type now also shows in medium-sized windows, and the window opens a little wider.
 - **Clear history, speed and time left.** A *Clear history…* button above the list removes every finished or failed download (files stay in their folder). The *Downloading* panel shows speed and time left for each download, and hovering over the tray icon shows the same.
 - **A tidier sidebar.** The file type (video and music, documents, compressed…) now sits in a collapsed section under the views: it shows the chosen type and opens with a click.
 - **Choose when files start.** When you add files you can pick *Now*, *Tonight at 10 pm* or *After the others*. The list also has a *Queued* view, and the details of a file downloaded with several connections show the progress of each one.

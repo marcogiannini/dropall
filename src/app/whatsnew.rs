@@ -14,6 +14,15 @@ pub(super) struct Entry {
 /// Dalla più recente alla più vecchia. Ad ogni versione si aggiunge qui la sua voce.
 pub(super) const ENTRIES: &[Entry] = &[
     Entry {
+        version: "0.24.1",
+        it: &[
+            "La barra laterale con le viste e il tipo di file ora si vede anche nelle finestre di media grandezza, e la finestra si apre un po' più larga.",
+        ],
+        en: &[
+            "The sidebar with the views and the file type now also shows in medium-sized windows, and the window opens a little wider.",
+        ],
+    },
+    Entry {
         version: "0.24.0",
         it: &[
             "Nuovo pulsante «Cancella cronologia…» sopra l'elenco: toglie tutti i download finiti o non riusciti, dopo una conferma. I file scaricati restano nella loro cartella.",
@@ -258,18 +267,18 @@ mod tests {
 
     #[test]
     fn first_time_shows_the_latest_few_and_never_more_than_the_cap() {
-        let l = entries_since(ENTRIES, "", "0.24.0");
+        let l = entries_since(ENTRIES, "", "0.24.1");
         assert_eq!(l.len(), MAX_ENTRIES.min(ENTRIES.len()));
-        assert_eq!(l[0].version, "0.24.0");
+        assert_eq!(l[0].version, "0.24.1");
     }
 
     #[test]
     fn due_only_after_an_update_for_people_who_accepted_the_terms() {
         assert!(due("0.13.0", "0.14.0", true));
-        assert!(!due("0.24.0", "0.24.0", true));
+        assert!(!due("0.24.1", "0.24.1", true));
         assert!(!due("0.13.0", "0.14.0", false));
         // una versione senza voci (per esempio una correzione) non apre nulla
-        assert!(!due("0.24.0", "0.24.1", true));
+        assert!(!due("0.24.1", "0.24.2", true));
     }
 
     #[test]
