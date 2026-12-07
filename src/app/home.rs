@@ -233,24 +233,27 @@ impl App {
     }
 
     /// I download in corso (massimo tutti): nome, avanzamento da 0 a 1 e stato a parole.
-    fn active_glance(&self) -> Vec<(String, f32, String)> {
-        let mut v: Vec<(String, f32, String)> = Vec::new();
+    /// Ciò che sta scaricando adesso, con velocità e tempo che manca.
+    pub(super) fn active_glance(&self) -> Vec<Glance> {
+        let mut v: Vec<Glance> = Vec::new();
         for j in &self.jobs {
-            if super::job_class(j.state) == Class::Active && j.state == super::JobState::Running {
-                v.push((
-                    j.label.clone(),
-                    j.pct.clamp(0.0, 1.0),
-                    format!("{}%", (j.pct.clamp(0.0, 1.0) * 100.0).floor() as u32),
-                ));
+            if j.state == super::JobState::Running {
+                v.push(Glance {
+                    name: j.label.clone(),
+                    fraction: j.pct.clamp(0.0, 1.0),
+                    speed: 0.0,
+                    eta: None,
+                });
             }
         }
         for it in self.dm.snapshot().items.iter() {
             if it.state == State::Downloading {
-                v.push((
-                    it.file_name.clone(),
-                    it.fraction(),
-                    format!("{}%", (it.fraction() * 100.0).floor() as u32),
-                ));
+                v.push(Glance {
+                    name: it.file_name.clone(),
+                    fraction: it.fraction(),
+                    speed: it.speed,
+                    eta: it.eta_secs(),
+                });
             }
         }
         for t in self.hub.snapshot().iter() {
@@ -260,11 +263,15 @@ impl App {
                 } else {
                     t.name.clone()
                 };
-                v.push((
+                let rate = t.down_rate as f64;
+                let eta = (rate > 1.0 && t.total > t.done)
+                    .then(|| ((t.total - t.done) as f64 / rate) as u64);
+                v.push(Glance {
                     name,
-                    t.fraction(),
-                    format!("{}%", (t.fraction() * 100.0).floor() as u32),
-                ));
+                    fraction: t.fraction(),
+                    speed: rate,
+                    eta,
+                });
             }
         }
         v
@@ -765,11 +772,6 @@ impl App {
     fn list_section(&mut self, ui: &mut egui::Ui) {
         let snap = self.dm.snapshot();
         let tors = self.hub.snapshot();
-        let tor_class = |s: TState| match s {
-            TState::Finished | TState::Seeding => Class::Done,
-            TState::Error => Class::Failed,
-            _ => Class::Active,
-        };
         let dm_class = |s: State| match s {
             State::Done => Class::Done,
             State::Failed => Class::Failed,
@@ -1069,6 +1071,15 @@ impl App {
                     .color(super::ACCENT_TEXT),
                 );
             }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if done + failed > 0
+                    && ui
+                        .button(tr!("Cancella cronologia…", "Clear history…"))
+                        .clicked()
+                {
+                    self.ex.confirm_clear = true;
+                }
+            });
         });
         ui.label(
             RichText::new(tr!(
@@ -1155,7 +1166,67 @@ impl App {
 }
 
 /// Colonna «Sta scaricando»: i primi tre download in corso, per dare un'occhiata senza scorrere.
-fn glance_panel(ui: &mut egui::Ui, active: &[(String, f32, String)]) {
+pub(super) fn tor_class(s: TState) -> Class {
+    match s {
+        TState::Finished | TState::Seeding => Class::Done,
+        TState::Error => Class::Failed,
+        _ => Class::Active,
+    }
+}
+
+/// Un download in corso, in sintesi.
+pub(super) struct Glance {
+    pub name: String,
+    pub fraction: f32,
+    /// byte al secondo (0 = non noto)
+    pub speed: f64,
+    pub eta: Option<u64>,
+}
+
+impl Glance {
+    /// «40% · 6,2 MB/s · mancano 0:21»
+    pub fn line(&self) -> String {
+        let mut parts = vec![format!("{}%", (self.fraction * 100.0).floor() as u32)];
+        if self.speed > 0.0 {
+            parts.push(crate::dm::fmt_speed(self.speed));
+        }
+        if let Some(e) = self.eta {
+            parts.push(format!(
+                "{} {}",
+                tr!("mancano", "left:"),
+                crate::dm::fmt_hms(e)
+            ));
+        }
+        parts.join(" · ")
+    }
+}
+
+/// Testo del popup sull'icona della tray.
+pub(super) fn tray_text(active: &[Glance], waiting: usize) -> String {
+    if active.is_empty() {
+        return String::new();
+    }
+    let total: f64 = active.iter().map(|g| g.speed).sum();
+    let mut out = if total > 0.0 {
+        format!("Dropall · {}", crate::dm::fmt_speed(total))
+    } else {
+        "Dropall".to_string()
+    };
+    for g in active.iter().take(3) {
+        out.push_str(&format!("\n{}\n{}", g.name, g.line()));
+    }
+    let more = active.len().saturating_sub(3) + waiting;
+    if more > 0 {
+        out.push_str(&format!(
+            "\n{}",
+            tr!(format!("e altri {more}"), format!("and {more} more"))
+        ));
+    }
+    out
+}
+
+fn glance_panel(ui: &mut egui::Ui, active: &[Glance]) {
+    let total: f64 = active.iter().map(|g| g.speed).sum();
     ui.add(
         egui::Label::new(
             RichText::new(tr!(
@@ -1167,8 +1238,17 @@ fn glance_panel(ui: &mut egui::Ui, active: &[(String, f32, String)]) {
         )
         .wrap(),
     );
+    if total > 0.0 {
+        ui.label(
+            RichText::new(tr!(
+                format!("{} in tutto", crate::dm::fmt_speed(total)),
+                format!("{} in total", crate::dm::fmt_speed(total))
+            ))
+            .color(super::ACCENT_TEXT),
+        );
+    }
     ui.add_space(6.0);
-    for (name, f, status) in active.iter().take(3) {
+    for g in active.iter().take(3) {
         egui::Frame::new()
             .stroke(egui::Stroke::new(1.0, super::LINE))
             .corner_radius(10)
@@ -1176,10 +1256,10 @@ fn glance_panel(ui: &mut egui::Ui, active: &[(String, f32, String)]) {
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().item_spacing.y = 4.0;
-                ui.add(egui::Label::new(RichText::new(name).strong()).truncate());
-                ui.label(RichText::new(status).small().color(super::ACCENT_TEXT));
+                ui.add(egui::Label::new(RichText::new(&g.name).strong()).truncate());
+                ui.label(RichText::new(g.line()).small().color(super::ACCENT_TEXT));
                 ui.add(
-                    egui::ProgressBar::new(*f)
+                    egui::ProgressBar::new(g.fraction)
                         .desired_height(6.0)
                         .fill(ACCENT)
                         .corner_radius(3),
@@ -1316,6 +1396,24 @@ mod tests {
         ] {
             assert_eq!(detect(l), Kind::File, "{l}");
         }
+    }
+
+    #[test]
+    fn glance_line_and_tray_text() {
+        let g = Glance {
+            name: "a.mp4".into(),
+            fraction: 0.4,
+            speed: 2_000_000.0,
+            eta: Some(21),
+        };
+        let l = g.line();
+        assert!(l.starts_with("40% · ") && l.ends_with("0:21"), "{l}");
+        assert!(tray_text(&[], 3).is_empty());
+        let t = tray_text(&[g], 2);
+        assert!(
+            t.starts_with("Dropall · ") && t.contains("a.mp4") && t.lines().count() == 4,
+            "{t}"
+        );
     }
 
     #[test]

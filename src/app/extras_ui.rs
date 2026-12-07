@@ -23,6 +23,7 @@ pub enum Cmd {
     PauseAll,
     ResumeAll,
     ClearFinished,
+    ClearHistory,
     Find,
     Paste,
     Import,
@@ -37,7 +38,7 @@ pub enum Cmd {
     AfterShutdown,
 }
 
-const COMMANDS: [Cmd; 19] = [
+const COMMANDS: [Cmd; 20] = [
     Cmd::GoDownload,
     Cmd::GoQueues,
     Cmd::GoTorrent,
@@ -45,6 +46,7 @@ const COMMANDS: [Cmd; 19] = [
     Cmd::PauseAll,
     Cmd::ResumeAll,
     Cmd::ClearFinished,
+    Cmd::ClearHistory,
     Cmd::Find,
     Cmd::Paste,
     Cmd::Import,
@@ -70,6 +72,10 @@ fn cmd_label(c: Cmd) -> &'static str {
         Cmd::ClearFinished => tr!(
             "Togli dall'elenco i download finiti",
             "Remove finished downloads from the list"
+        ),
+        Cmd::ClearHistory => tr!(
+            "Cancella la cronologia dei download…",
+            "Clear the download history…"
         ),
         Cmd::Find => tr!("Cerca nell'elenco", "Search the list"),
         Cmd::Paste => tr!(
@@ -140,6 +146,8 @@ pub struct ExtraUi {
     pub find_focus: bool,
     /// chiede alla casella del link di incollare dagli appunti
     pub paste_pending: bool,
+    /// finestra «Cancellare la cronologia?» aperta
+    pub confirm_clear: bool,
     pub after_all: AfterAll,
     /// è stato visto almeno un download in corso da quando si è scelta l'azione
     armed: bool,
@@ -184,6 +192,10 @@ impl App {
                 }
             }
             Cmd::ClearFinished => self.dm.clear_finished(),
+            Cmd::ClearHistory => {
+                self.go_to(ctx, Page::Download);
+                self.ex.confirm_clear = true;
+            }
             Cmd::Find => {
                 self.go_to(ctx, Page::Download);
                 self.ex.find_focus = true;
@@ -364,8 +376,106 @@ impl App {
         self.palette_window(ctx);
         self.shortcuts_window(ctx);
         self.site_window(ctx);
+        self.clear_window(ctx);
         self.after_all_tick(ctx);
         self.after_others_tick();
+    }
+
+    /// Toglie dall'elenco tutto ciò che è finito o non è riuscito. I file restano dove sono.
+    fn clear_history(&mut self) {
+        use super::home::Class;
+        for it in self.dm.snapshot().items {
+            if matches!(it.state, State::Done | State::Failed) {
+                self.dm.remove(it.id, false);
+            }
+        }
+        self.jobs.retain(|j| {
+            super::job_class(j.state) != Class::Done && super::job_class(j.state) != Class::Failed
+        });
+        for t in self.hub.snapshot() {
+            if matches!(super::home::tor_class(t.state), Class::Done | Class::Failed) {
+                self.hub.remove(&t.hash, false);
+            }
+        }
+        self.sr_say(tr!("Cronologia cancellata", "History cleared"));
+    }
+
+    fn history_count(&self) -> usize {
+        use super::home::Class;
+        let dm = self
+            .dm
+            .snapshot()
+            .items
+            .iter()
+            .filter(|i| matches!(i.state, State::Done | State::Failed))
+            .count();
+        let jobs = self
+            .jobs
+            .iter()
+            .filter(|j| matches!(super::job_class(j.state), Class::Done | Class::Failed))
+            .count();
+        let tors = self
+            .hub
+            .snapshot()
+            .iter()
+            .filter(|t| matches!(super::home::tor_class(t.state), Class::Done | Class::Failed))
+            .count();
+        dm + jobs + tors
+    }
+
+    fn clear_window(&mut self, ctx: &egui::Context) {
+        if !self.ex.confirm_clear {
+            return;
+        }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            self.ex.confirm_clear = false;
+            return;
+        }
+        let n = self.history_count();
+        let mut done = false;
+        egui::Window::new(tr!("Cancellare la cronologia?", "Clear the history?"))
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .collapsible(false)
+            .resizable(false)
+            .fixed_size([440.0, 0.0])
+            .show(ctx, |ui| {
+                ui.label(if n == 0 {
+                    tr!(
+                        "Non c'è niente da cancellare.",
+                        "There is nothing to clear."
+                    )
+                    .to_string()
+                } else {
+                    tr!(
+                        format!("Toglie dall'elenco tutti i {n} download finiti o non riusciti. I file scaricati restano nella loro cartella; i download in corso non vengono toccati. I torrent completati smettono di condividere."),
+                        format!("Removes all {n} finished or failed downloads from the list. Downloaded files stay in their folder; downloads in progress are not touched. Completed torrents stop seeding.")
+                    )
+                });
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if n > 0
+                        && ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new(tr!("Cancella cronologia", "Clear history"))
+                                        .strong()
+                                        .color(super::ON_ACCENT),
+                                )
+                                .fill(super::ACCENT),
+                            )
+                            .clicked()
+                    {
+                        self.clear_history();
+                        done = true;
+                    }
+                    if ui.button(tr!("Annulla", "Cancel")).clicked() {
+                        done = true;
+                    }
+                });
+            });
+        if done {
+            self.ex.confirm_clear = false;
+        }
     }
 
     fn palette_window(&mut self, ctx: &egui::Context) {

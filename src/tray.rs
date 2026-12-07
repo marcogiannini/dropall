@@ -30,6 +30,7 @@ mod imp {
         tx: Sender<TrayEvent>,
         ctx: egui::Context,
         busy: bool,
+        detail: String,
         icon: Vec<ksni::Icon>,
     }
 
@@ -53,7 +54,9 @@ mod imp {
         fn tool_tip(&self) -> ksni::ToolTip {
             ksni::ToolTip {
                 title: "Dropall".into(),
-                description: if self.busy {
+                description: if !self.detail.is_empty() {
+                    self.detail.clone()
+                } else if self.busy {
                     tr!("Download in corso", "Downloading").into()
                 } else {
                     String::new()
@@ -86,6 +89,7 @@ mod imp {
     pub struct Tray {
         handle: Handle<SniTray>,
         rx: Receiver<TrayEvent>,
+        last: String,
     }
 
     impl Tray {
@@ -101,6 +105,7 @@ mod imp {
                 tx,
                 ctx: ctx.clone(),
                 busy: false,
+                detail: String::new(),
                 icon: vec![ksni::Icon {
                     width: w as i32,
                     height: h as i32,
@@ -108,11 +113,22 @@ mod imp {
                 }],
             };
             let handle = tray.spawn().ok()?;
-            Some(Tray { handle, rx })
+            Some(Tray {
+                handle,
+                rx,
+                last: String::new(),
+            })
         }
-        pub fn set_status(&mut self, busy: bool) {
-            let _ = self.handle.update(|t| {
+        pub fn set_status(&mut self, busy: bool, detail: &str) {
+            let key = format!("{busy}{detail}");
+            if key == self.last {
+                return;
+            }
+            self.last = key;
+            let detail = detail.to_string();
+            let _ = self.handle.update(move |t| {
                 t.busy = busy;
+                t.detail = detail;
             });
         }
         pub fn events(&mut self) -> Vec<TrayEvent> {
@@ -138,6 +154,7 @@ mod imp {
     pub struct Tray {
         icon: TrayIcon,
         rx: Receiver<TrayEvent>,
+        last: String,
     }
 
     impl Tray {
@@ -180,14 +197,24 @@ mod imp {
                 .with_icon(icon)
                 .build()
                 .ok()?;
-            Some(Tray { icon, rx })
+            Some(Tray {
+                icon,
+                rx,
+                last: String::new(),
+            })
         }
-        pub fn set_status(&mut self, busy: bool) {
-            let t = if busy {
-                tr!("Dropall — download in corso", "Dropall — downloading")
+        pub fn set_status(&mut self, busy: bool, detail: &str) {
+            let t = if !detail.is_empty() {
+                detail.to_string()
+            } else if busy {
+                tr!("Dropall — download in corso", "Dropall — downloading").to_string()
             } else {
-                "Dropall"
+                "Dropall".to_string()
             };
+            if t == self.last {
+                return;
+            }
+            self.last = t.clone();
             let _ = self.icon.set_tooltip(Some(t));
         }
         pub fn events(&mut self) -> Vec<TrayEvent> {

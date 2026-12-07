@@ -14,6 +14,19 @@ pub(super) struct Entry {
 /// Dalla più recente alla più vecchia. Ad ogni versione si aggiunge qui la sua voce.
 pub(super) const ENTRIES: &[Entry] = &[
     Entry {
+        version: "0.24.0",
+        it: &[
+            "Nuovo pulsante «Cancella cronologia…» sopra l'elenco: toglie tutti i download finiti o non riusciti, dopo una conferma. I file scaricati restano nella loro cartella.",
+            "Nel riquadro «Sta scaricando» ora vedi velocità e tempo che manca di ogni download, e la velocità totale.",
+            "Passando il mouse sull'icona nell'area di notifica vedi cosa sta scaricando, a che velocità e quanto manca (il popup è quello del sistema, solo testo).",
+        ],
+        en: &[
+            "New “Clear history…” button above the list: it removes every finished or failed download, after a confirmation. Downloaded files stay in their folder.",
+            "The “Downloading” panel now shows the speed and time left of each download, and the total speed.",
+            "Hovering over the icon in the notification area shows what is downloading, at what speed and how long is left (the pop-up comes from the system, text only).",
+        ],
+    },
+    Entry {
         version: "0.23.0",
         it: &[
             "Barra laterale più ordinata: il tipo di file (video e musica, documenti, compressi…) sta in una sezione chiusa sotto le viste, che mostra il tipo scelto e si apre con un clic.",
@@ -245,18 +258,18 @@ mod tests {
 
     #[test]
     fn first_time_shows_the_latest_few_and_never_more_than_the_cap() {
-        let l = entries_since(ENTRIES, "", "0.23.0");
+        let l = entries_since(ENTRIES, "", "0.24.0");
         assert_eq!(l.len(), MAX_ENTRIES.min(ENTRIES.len()));
-        assert_eq!(l[0].version, "0.23.0");
+        assert_eq!(l[0].version, "0.24.0");
     }
 
     #[test]
     fn due_only_after_an_update_for_people_who_accepted_the_terms() {
         assert!(due("0.13.0", "0.14.0", true));
-        assert!(!due("0.23.0", "0.23.0", true));
+        assert!(!due("0.24.0", "0.24.0", true));
         assert!(!due("0.13.0", "0.14.0", false));
         // una versione senza voci (per esempio una correzione) non apre nulla
-        assert!(!due("0.23.0", "0.23.1", true));
+        assert!(!due("0.24.0", "0.24.1", true));
     }
 
     #[test]

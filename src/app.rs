@@ -1753,14 +1753,24 @@ impl App {
             self.tray = None;
             self.tray_failed = false;
         }
-        let Some(tray) = self.tray.as_mut() else {
+        if self.tray.is_none() {
             return;
-        };
+        }
+        let glance = self.active_glance();
         let busy = self.running
             || !self.media_queue.is_empty()
             || self.dm.any_active()
             || self.hub.any_active();
-        tray.set_status(busy);
+        let detail = if busy {
+            let queued = self.media_queue.iter().map(|(i, _)| i.len()).sum::<usize>();
+            home::tray_text(&glance, queued)
+        } else {
+            String::new()
+        };
+        let Some(tray) = self.tray.as_mut() else {
+            return;
+        };
+        tray.set_status(busy, &detail);
         for ev in tray.events() {
             match ev {
                 crate::tray::TrayEvent::Show => self.show_window(ctx),
