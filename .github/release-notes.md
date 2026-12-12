@@ -9,6 +9,7 @@ Videos, music, files and torrents: paste a link, press a button, and Dropall doe
 </p>
 
 ### What's new
+- **One macOS app for every Mac.** The macOS download is now a single universal app that runs on both Apple Silicon and Intel Macs.
 - **Minor UI fixes.** The details panel no longer overflows the window when a file uses many connections.
 - **Sidebar in medium windows.** The sidebar with the views and the file type now also shows in medium-sized windows, and the window opens a little wider.
 - **Clear history, speed and time left.** A *Clear history…* button above the list removes every finished or failed download (files stay in their folder). The *Downloading* panel shows speed and time left for each download, and hovering over the tray icon shows the same.
@@ -67,7 +68,7 @@ Videos, music, files and torrents: paste a link, press a button, and Dropall doe
 ### Downloads
 - **Windows:** `Dropall-Setup-windows-x86_64.exe` (installer) or `dropall-windows-x86_64.exe` (portable)
 - **Linux:** `dropall-linux-x86_64.AppImage`
-- **macOS:** `Dropall-macos-*.app.zip`
+- **macOS (Apple Silicon and Intel):** `Dropall-macos-universal.app.zip`
 
 Use Dropall only for content you have the right to download and share, respecting copyright and the terms of the services you use. You are responsible for what you download. Installed copies update themselves.
 

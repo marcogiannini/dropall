@@ -14,6 +14,15 @@ pub(super) struct Entry {
 /// Dalla più recente alla più vecchia. Ad ogni versione si aggiunge qui la sua voce.
 pub(super) const ENTRIES: &[Entry] = &[
     Entry {
+        version: "0.24.3",
+        it: &[
+            "Per macOS c'è ora un'unica app universale: funziona sia sui Mac con chip Apple sia su quelli Intel.",
+        ],
+        en: &[
+            "There is now a single universal app for macOS: it runs on both Apple Silicon and Intel Macs.",
+        ],
+    },
+    Entry {
         version: "0.24.2",
         it: &[
             "Piccole correzioni all'interfaccia: il pannello dei dettagli non esce più dalla finestra quando un file usa molte connessioni.",
@@ -276,18 +285,18 @@ mod tests {
 
     #[test]
     fn first_time_shows_the_latest_few_and_never_more_than_the_cap() {
-        let l = entries_since(ENTRIES, "", "0.24.2");
+        let l = entries_since(ENTRIES, "", "0.24.3");
         assert_eq!(l.len(), MAX_ENTRIES.min(ENTRIES.len()));
-        assert_eq!(l[0].version, "0.24.2");
+        assert_eq!(l[0].version, "0.24.3");
     }
 
     #[test]
     fn due_only_after_an_update_for_people_who_accepted_the_terms() {
         assert!(due("0.13.0", "0.14.0", true));
-        assert!(!due("0.24.2", "0.24.2", true));
+        assert!(!due("0.24.3", "0.24.3", true));
         assert!(!due("0.13.0", "0.14.0", false));
         // una versione senza voci (per esempio una correzione) non apre nulla
-        assert!(!due("0.24.2", "0.24.3", true));
+        assert!(!due("0.24.3", "0.24.4", true));
     }
 
     #[test]

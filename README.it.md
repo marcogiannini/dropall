@@ -36,6 +36,7 @@ Funziona su **Windows, Linux e macOS**, è piccolo e leggero (l'AppImage per Lin
 - **Scorciatoie da tastiera e partenza più chiara.** Ctrl+1…4 cambiano pagina e Ctrl+Invio avvia il download; cambiando pagina il focus va al suo inizio, così chi usa la tastiera o uno screen reader sa dove si trova. Sotto il campo del link una riga mostra sempre dove e come verrà scaricato (cartella, formato, limite di velocità), con un pulsante *Cambia* per modificarlo lì.
 - **Download in tre passi.** Incolla il link, scegli cosa vuoi (solo la musica, il video o altro), scegli la cartella e premi un solo grande pulsante. Nelle finestre larghe un pannello *Sta scaricando* mostra cosa è in corso.
 - **Nuovo elenco download, «Bussola».** A sinistra una lista compatta, a destra il dettaglio del download scelto (stato, velocità, dimensione) con i suoi pulsanti.
+- **Un'unica app per tutti i Mac.** `Dropall-macos-universal.app.zip` funziona sia sui Mac con chip Apple sia su quelli Intel.
 - **Cancella cronologia, velocità e tempo che manca.** Un pulsante *Cancella cronologia…* sopra l'elenco toglie tutti i download finiti o non riusciti (i file restano nella loro cartella). Il riquadro *Sta scaricando* mostra velocità e tempo che manca di ogni download, e lo stesso si vede passando il mouse sull'icona nell'area di notifica.
 - **Barra laterale più ordinata.** Il tipo di file (video e musica, documenti, compressi…) sta in una sezione chiusa sotto le viste: mostra il tipo scelto e si apre con un clic.
 - **Scegli quando partono i file.** Quando aggiungi dei file puoi scegliere *Subito*, *Stasera alle 22* oppure *Dopo gli altri*. L'elenco ha anche la vista *In coda*, e nel dettaglio di un file scaricato con più connessioni vedi l'avanzamento di ognuna.
@@ -153,7 +154,7 @@ Spotify cifra l'audio (DRM) e yt-dlp non lo scarica. Dropall legge soltanto i
 | Windows (installer) | `Dropall-Setup-windows-x86_64.exe` | **consigliato**: installa solo per il tuo utente (nessun permesso di amministratore), aggiunge la voce nel menu Start e un disinstallatore, icona sul desktop facoltativa; poi l'app si aggiorna da sola; alla disinstallazione chiede se eliminare anche impostazioni e dati (i file scaricati non si toccano mai). SmartScreen può avvisare perché non è firmato |
 | Windows (portatile) | `dropall-windows-x86_64.exe` | senza installazione: doppio clic e via |
 | Linux | `dropall-linux-x86_64.AppImage` | `chmod +x` e doppio clic (l'auto-aggiornamento funziona solo da AppImage) |
-| macOS | `Dropall-macos-aarch64.app.zip` (Apple Silicon) oppure `…-x86_64.app.zip` (Intel) | decomprimi, trascina in *Applicazioni*; la prima volta tasto destro → Apri (l'app non è notarizzata). Se macOS la dichiara «danneggiata»: `xattr -cr /Applications/Dropall.app` |
+| macOS | `Dropall-macos-universal.app.zip` (un'app sola per Apple Silicon e Intel) | decomprimi, trascina in *Applicazioni*; la prima volta tasto destro → Apri (l'app non è notarizzata). Se macOS la dichiara «danneggiata»: `xattr -cr /Applications/Dropall.app` |
 
 Dati e strumenti scaricati stanno in:
 Windows `%APPDATA%\Dropall\Dropall\data`, Linux `~/.local/share/dropall`,
@@ -181,7 +182,7 @@ Le versioni per Windows, Linux e macOS si compilano **su GitHub**, in automatico
 | `dropall-windows-x86_64.exe` | Windows portatile, usato anche dagli aggiornamenti automatici |
 | `dropall-linux-x86_64.AppImage` | Linux Intel/AMD |
 | `dropall-linux-aarch64.AppImage` | Linux ARM (solo se il repository è pubblico) |
-| `Dropall-macos-aarch64.app.zip` / `Dropall-macos-x86_64.app.zip` | macOS, prima installazione |
+| `Dropall-macos-universal.app.zip` | macOS (Apple Silicon e Intel), prima installazione |
 | `dropall-macos-aarch64` / `dropall-macos-x86_64` | macOS, usati dall'aggiornamento automatico |
 
 ### Se qualcosa va storto

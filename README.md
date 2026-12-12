@@ -36,6 +36,7 @@ It runs on **Windows, Linux and macOS**, it is small and lightweight (the Linux 
 - **Keyboard shortcuts and a clearer start.** Ctrl+1…4 switch between the pages and Ctrl+Enter starts the download; when you change page, focus moves to its start, so keyboard and screen reader users know where they are. Under the link box a line always shows where and how the download will go (folder, format, speed limit), with a *Change* button to adjust it right there.
 - **Download in three steps.** Paste the link, choose what you want (just the music, the video or something else), choose the folder, then press one big button. On wide windows a *Downloading* panel shows what is running.
 - **A new download list, “Compass”.** A compact list on the left, and on the right the details of the selected download (status, speed, size) with its buttons.
+- **One macOS app for every Mac.** `Dropall-macos-universal.app.zip` runs on both Apple Silicon and Intel Macs.
 - **Clear history, speed and time left.** A *Clear history…* button above the list removes every finished or failed download (files stay in their folder). The *Downloading* panel shows speed and time left for each download, and hovering over the tray icon shows the same.
 - **A tidier sidebar.** The file type (video and music, documents, compressed…) now sits in a collapsed section under the views: it shows the chosen type and opens with a click.
 - **Choose when files start.** When you add files you can pick *Now*, *Tonight at 10 pm* or *After the others*. The list also has a *Queued* view, and the details of a file downloaded with several connections show the progress of each one.
@@ -153,7 +154,7 @@ Spotify encrypts its audio (DRM) and yt-dlp cannot download it. Dropall only rea
 | Windows (installer) | `Dropall-Setup-windows-x86_64.exe` | **recommended**: installs for your user only (no administrator rights), adds a Start menu entry and an uninstaller, optional desktop icon; the app updates itself afterwards; the uninstaller asks whether to delete settings and data too (downloaded files are never touched). SmartScreen may warn because it is not signed |
 | Windows (portable) | `dropall-windows-x86_64.exe` | no installation: double-click and go |
 | Linux | `dropall-linux-x86_64.AppImage` | `chmod +x` and double-click (auto-update only works from the AppImage) |
-| macOS | `Dropall-macos-aarch64.app.zip` (Apple Silicon) or `…-x86_64.app.zip` (Intel) | unzip, drag into *Applications*; the first time right-click → Open (the app is not notarized). If macOS calls it "damaged": `xattr -cr /Applications/Dropall.app` |
+| macOS | `Dropall-macos-universal.app.zip` (one app for both Apple Silicon and Intel) | unzip, drag into *Applications*; the first time right-click → Open (the app is not notarized). If macOS calls it "damaged": `xattr -cr /Applications/Dropall.app` |
 
 Data and downloaded tools are stored in:
 Windows `%APPDATA%\Dropall\Dropall\data` (the installer puts the program in `%LOCALAPPDATA%\Programs\Dropall`), Linux `~/.local/share/dropall`,
@@ -181,7 +182,7 @@ The Windows, Linux and macOS versions are built **on GitHub**, automatically
 | `dropall-windows-x86_64.exe` | Windows portable, also used by automatic updates |
 | `dropall-linux-x86_64.AppImage` | Linux Intel/AMD |
 | `dropall-linux-aarch64.AppImage` | Linux ARM (only if the repository is public) |
-| `Dropall-macos-aarch64.app.zip` / `Dropall-macos-x86_64.app.zip` | macOS, first installation |
+| `Dropall-macos-universal.app.zip` | macOS (Apple Silicon and Intel), first installation |
 | `dropall-macos-aarch64` / `dropall-macos-x86_64` | macOS, used by automatic updates |
 
 ### If something goes wrong

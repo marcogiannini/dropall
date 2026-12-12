@@ -189,22 +189,26 @@ jobs:
       - name: Crea i file della release
         run: |
           VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          NAME=$(grep -m1 '^name' Cargo.toml | cut -d'"' -f2)
           mkdir -p dist
-          for pair in "aarch64:aarch64-apple-darwin" "x86_64:x86_64-apple-darwin"; do
-            ARCH=${pair%%:*}; TARGET=${pair##*:}
-            NAME=$(grep -m1 '^name' Cargo.toml | cut -d'"' -f2)
-            BIN=target/$TARGET/release/$NAME
-            # binario nudo: lo scarica l'aggiornamento automatico
-            cp "$BIN" "dist/dropall-macos-$ARCH"
-            # pacchetto .app: per la prima installazione.
-            # NON si firma il pacchetto: l'aggiornamento automatico sostituisce il
-            # binario e invaliderebbe la firma (macOS poi terminerebbe l'app).
-            APP="Dropall.app"; rm -rf "$APP"
-            mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-            cp "$BIN" "$APP/Contents/MacOS/dropall"
-            cp assets/icon.icns "$APP/Contents/Resources/icon.icns"
-            cp LICENSE THIRD_PARTY_LICENSES.txt "$APP/Contents/Resources/"
-            cat > "$APP/Contents/Info.plist" <<PLIST
+          # binari nudi, uno per architettura: li scarica l'aggiornamento automatico
+          cp "target/aarch64-apple-darwin/release/$NAME" dist/dropall-macos-aarch64
+          cp "target/x86_64-apple-darwin/release/$NAME" dist/dropall-macos-x86_64
+          # binario universale (Apple Silicon + Intel) per il pacchetto .app
+          lipo -create \
+            "target/aarch64-apple-darwin/release/$NAME" \
+            "target/x86_64-apple-darwin/release/$NAME" \
+            -output dropall-universal
+          lipo -info dropall-universal
+          # pacchetto .app: per la prima installazione, un'app sola per tutti i Mac.
+          # NON si firma il pacchetto: l'aggiornamento automatico sostituisce il
+          # binario e invaliderebbe la firma (macOS poi terminerebbe l'app).
+          APP="Dropall.app"; rm -rf "$APP"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp dropall-universal "$APP/Contents/MacOS/dropall"
+          cp assets/icon.icns "$APP/Contents/Resources/icon.icns"
+          cp LICENSE THIRD_PARTY_LICENSES.txt "$APP/Contents/Resources/"
+          cat > "$APP/Contents/Info.plist" <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0"><dict>
@@ -219,8 +223,7 @@ jobs:
             <key>NSHighResolutionCapable</key><true/>
           </dict></plist>
           PLIST
-            ditto -c -k --keepParent "$APP" "dist/Dropall-macos-$ARCH.app.zip"
-          done
+          ditto -c -k --keepParent "$APP" dist/Dropall-macos-universal.app.zip
       - uses: actions/upload-artifact@v4
         with:
           name: macos
