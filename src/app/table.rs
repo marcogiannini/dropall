@@ -125,6 +125,20 @@ pub(super) fn set_type(t: Option<TypeSel>) {
     TYPE.with(|c| c.set(t));
 }
 
+/// Riduce l'avanzamento delle connessioni a un massimo di `max` barre, facendo la media dei gruppi.
+fn group_parts(parts: &[f32], max: usize) -> Vec<f32> {
+    if parts.len() <= max || max == 0 {
+        return parts.to_vec();
+    }
+    (0..max)
+        .map(|i| {
+            let a = i * parts.len() / max;
+            let b = ((i + 1) * parts.len() / max).max(a + 1);
+            parts[a..b].iter().sum::<f32>() / (b - a) as f32
+        })
+        .collect()
+}
+
 pub(super) fn set_filter(f: &str) {
     FILTER.with(|c| *c.borrow_mut() = f.trim().to_lowercase());
 }
@@ -316,9 +330,13 @@ fn detail(ui: &mut egui::Ui, r: &Row, actions: impl FnOnce(&mut egui::Ui)) {
                         .color(ui.visuals().weak_text_color()),
                 );
                 ui.horizontal(|ui| {
-                    let n = r.parts.len() as f32;
-                    let w = ((ui.available_width() - 4.0 * (n - 1.0)) / n).max(8.0);
-                    for f in &r.parts {
+                    // al massimo tante barre quante ne entrano: le connessioni in più si raggruppano
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    let room = ((ui.available_width() + 4.0) / 14.0).floor().max(1.0) as usize;
+                    let bars = group_parts(&r.parts, room.min(24));
+                    let n = bars.len() as f32;
+                    let w = ((ui.available_width() - 4.0 * (n - 1.0)) / n).max(4.0);
+                    for f in &bars {
                         let (rect, _) =
                             ui.allocate_exact_size(egui::vec2(w, 30.0), egui::Sense::hover());
                         ui.painter().rect_filled(rect, 3.0, LINE);
@@ -386,4 +404,18 @@ pub(super) fn more_menu<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) ->
     let r = ui.menu_button(tr!("Altro", "More"), add);
     r.response
         .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::group_parts;
+
+    #[test]
+    fn many_connections_are_grouped_to_fit() {
+        let p: Vec<f32> = (0..48).map(|i| i as f32 / 47.0).collect();
+        let g = group_parts(&p, 20);
+        assert_eq!(g.len(), 20);
+        assert!(g.windows(2).all(|w| w[0] <= w[1]));
+        assert_eq!(group_parts(&[0.5, 1.0], 20), vec![0.5, 1.0]);
+    }
 }

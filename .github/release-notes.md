@@ -9,6 +9,7 @@ Videos, music, files and torrents: paste a link, press a button, and Dropall doe
 </p>
 
 ### What's new
+- **Minor UI fixes.** The details panel no longer overflows the window when a file uses many connections.
 - **Sidebar in medium windows.** The sidebar with the views and the file type now also shows in medium-sized windows, and the window opens a little wider.
 - **Clear history, speed and time left.** A *Clear history…* button above the list removes every finished or failed download (files stay in their folder). The *Downloading* panel shows speed and time left for each download, and hovering over the tray icon shows the same.
 - **A tidier sidebar.** The file type (video and music, documents, compressed…) now sits in a collapsed section under the views: it shows the chosen type and opens with a click.
