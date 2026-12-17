@@ -366,6 +366,256 @@ pub fn filter_indices(labels: &[String], query: &str) -> Vec<usize> {
         .collect()
 }
 
+// ---------------------------------------------------------------- nomi dei file
+
+/// Modello yt-dlp per il nome dei file di video e musica.
+pub fn name_template(style: &str) -> &'static str {
+    match style {
+        "title" => "%(title).150B.%(ext)s",
+        "channel" => "%(playlist_index&{} - |)s%(uploader&{} - |)s%(title).130B.%(ext)s",
+        "id" => "%(title).120B [%(id)s].%(ext)s",
+        _ => "%(playlist_index&{} - |)s%(title).150B.%(ext)s",
+    }
+}
+
+pub const NAME_STYLES: [&str; 4] = ["default", "title", "channel", "id"];
+
+pub fn name_style_label(style: &str) -> &'static str {
+    match style {
+        "title" => tr!("Solo il titolo", "Title only"),
+        "channel" => tr!("Canale – titolo", "Channel – title"),
+        "id" => tr!("Titolo [codice del video]", "Title [video id]"),
+        _ => tr!(
+            "Numero – titolo (consigliato)",
+            "Number – title (recommended)"
+        ),
+    }
+}
+
+// ---------------------------------------------------------------- riprova
+
+/// Ha senso riprovare? No se l'errore dipende dall'indirizzo o dal disco e non dalla rete.
+pub fn is_retryable(err: &str) -> bool {
+    let e = err.to_lowercase();
+    const STOP: [&str; 12] = [
+        "401",
+        "403",
+        "404",
+        "410",
+        "spazio",
+        "space",
+        "permission",
+        "permess",
+        "denied",
+        "not found",
+        "non trovato",
+        "disco",
+    ];
+    !STOP.iter().any(|s| e.contains(s))
+}
+
+/// Secondi da aspettare prima del tentativo `n` (1, 2, 3…).
+pub fn retry_delay_secs(n: u8) -> u64 {
+    match n {
+        0 | 1 => 5,
+        2 => 20,
+        _ => 60,
+    }
+}
+
+// ---------------------------------------------------------------- impronta SHA-256
+
+/// Impronta SHA-256 di un file, in esadecimale minuscolo.
+pub fn sha256_file(path: &std::path::Path) -> std::io::Result<String> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let mut f = std::fs::File::open(path)?;
+    let mut h = Sha256::new();
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+    }
+    Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Porta l'impronta incollata dall'utente alla forma «64 cifre esadecimali minuscole».
+/// Accetta anche «sha256:…» e righe come «hash  nomefile».
+pub fn normalize_hash(s: &str) -> Option<String> {
+    let first = s.split_whitespace().next()?;
+    let first = first
+        .trim_start_matches("sha256:")
+        .trim_start_matches("SHA256:")
+        .trim_start_matches("SHA256=");
+    let h = first.to_lowercase();
+    (h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit())).then_some(h)
+}
+
+// ---------------------------------------------------------------- appunti
+
+/// Gli appunti contengono (solo) un link da scaricare?
+pub fn looks_like_link(s: &str) -> bool {
+    let s = s.trim();
+    if s.is_empty() || s.len() > 2000 || s.contains(char::is_whitespace) {
+        return false;
+    }
+    let l = s.to_lowercase();
+    l.starts_with("http://") || l.starts_with("https://") || l.starts_with("magnet:?")
+}
+
+// ---------------------------------------------------------------- velocità a orari
+
+/// `now` cade nella fascia da `from` a `to` (minuti dalla mezzanotte)? Vale anche a cavallo della mezzanotte.
+pub fn in_window(now: u16, from: u16, to: u16) -> bool {
+    if from == to {
+        false
+    } else if from < to {
+        now >= from && now < to
+    } else {
+        now >= from || now < to
+    }
+}
+
+/// Limite in vigore adesso: quello notturno nella fascia, altrimenti quello normale.
+pub fn effective_limit(sched: bool, day: u32, night: u32, now: u16, from: u16, to: u16) -> u32 {
+    if sched && in_window(now, from, to) {
+        night
+    } else {
+        day
+    }
+}
+
+pub fn now_minutes() -> u16 {
+    use chrono::Timelike;
+    let t = chrono::Local::now();
+    (t.hour() * 60 + t.minute()) as u16
+}
+
+// ---------------------------------------------------------------- cronologia dei video
+
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
+pub struct HistJob {
+    pub label: String,
+    pub ok: bool,
+    pub detail: String,
+}
+
+fn history_path() -> Option<std::path::PathBuf> {
+    crate::tools::config_dir().map(|d| d.join("history.json"))
+}
+
+pub fn load_history() -> Vec<HistJob> {
+    history_path()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
+}
+
+pub fn save_history(items: &[HistJob]) {
+    if let Some(p) = history_path() {
+        let keep = &items[items.len().saturating_sub(300)..];
+        if let Ok(t) = serde_json::to_string(keep) {
+            let _ = std::fs::create_dir_all(p.parent().unwrap_or(std::path::Path::new(".")));
+            let _ = std::fs::write(p, t);
+        }
+    }
+}
+
+// ---------------------------------------------------------------- anteprima
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Preview {
+    pub title: String,
+    pub channel: String,
+    pub duration_secs: Option<u64>,
+    /// numero di video, se è una playlist
+    pub entries: Option<usize>,
+    pub best_height: Option<u64>,
+    pub size_bytes: Option<u64>,
+}
+
+/// Legge il JSON di `yt-dlp --dump-single-json`.
+pub fn parse_preview(json: &str) -> Option<Preview> {
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    let s = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let title = s("title");
+    if title.is_empty() {
+        return None;
+    }
+    let channel = {
+        let c = s("channel");
+        if c.is_empty() {
+            s("uploader")
+        } else {
+            c
+        }
+    };
+    let entries = v.get("entries").and_then(|e| e.as_array()).map(|a| a.len());
+    let formats = v.get("formats").and_then(|f| f.as_array());
+    let best_height = formats.and_then(|f| {
+        f.iter()
+            .filter_map(|x| x.get("height").and_then(|h| h.as_u64()))
+            .max()
+    });
+    let size_bytes = formats.and_then(|f| {
+        f.iter()
+            .filter_map(|x| {
+                x.get("filesize")
+                    .and_then(|s| s.as_u64())
+                    .or_else(|| x.get("filesize_approx").and_then(|s| s.as_u64()))
+            })
+            .max()
+    });
+    Some(Preview {
+        title,
+        channel,
+        duration_secs: v.get("duration").and_then(|d| d.as_f64()).map(|d| d as u64),
+        entries,
+        best_height,
+        size_bytes,
+    })
+}
+
+/// Chiede a yt-dlp i dati del video (o della playlist) senza scaricarlo.
+pub fn run_preview(url: &str, cfg: &crate::config::Config) -> Result<Preview, String> {
+    use std::process::Stdio;
+    let mut a: Vec<String> = vec![
+        "--dump-single-json".into(),
+        "--flat-playlist".into(),
+        "--skip-download".into(),
+        "--no-warnings".into(),
+        "--playlist-items".into(),
+        "1:50".into(),
+    ];
+    if !cfg.cookies_browser.is_empty() {
+        a.push("--cookies-from-browser".into());
+        a.push(cfg.cookies_browser.clone());
+    }
+    a.extend(crate::net::ytdlp_proxy_args(
+        &cfg.proxy_mode,
+        &cfg.proxy_url,
+    ));
+    a.push("--".into());
+    a.push(url.to_string());
+    let out = crate::tools::command(crate::tools::ytdlp_path())
+        .args(&a)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| e.to_string())?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    parse_preview(&text).ok_or_else(|| {
+        let err = String::from_utf8_lossy(&out.stderr);
+        err.lines()
+            .rev()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or("nessun dato")
+            .to_string()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -463,6 +713,68 @@ mod tests {
         assert_eq!(filter_indices(&l, ""), vec![0, 1, 2]);
         assert_eq!(filter_indices(&l, "PAUSA tutto"), vec![1]);
         assert_eq!(filter_indices(&l, "cerca vai"), Vec::<usize>::new());
+    }
+
+    #[test]
+    fn name_styles_and_retry_rules() {
+        assert_eq!(name_template("title"), "%(title).150B.%(ext)s");
+        assert_eq!(name_template("boh"), name_template("default"));
+        assert!(NAME_STYLES
+            .iter()
+            .all(|s| name_template(s).ends_with("%(ext)s")));
+        assert!(is_retryable("connection reset by peer"));
+        assert!(!is_retryable("HTTP 404 Not Found"));
+        assert!(!is_retryable("No space left on device"));
+        assert!(retry_delay_secs(1) < retry_delay_secs(3));
+    }
+
+    #[test]
+    fn sha256_known_vector_and_normalizing() {
+        let dir = std::env::temp_dir().join(format!("dropall-sha-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("abc.txt");
+        std::fs::write(&f, b"abc").unwrap();
+        let h = sha256_file(&f).unwrap();
+        assert_eq!(
+            h,
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        assert_eq!(
+            normalize_hash(&format!("SHA256:{}  abc.txt", h.to_uppercase())),
+            Some(h)
+        );
+        assert_eq!(normalize_hash("troppo corto"), None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn clipboard_links_and_night_window() {
+        assert!(looks_like_link("https://example.com/a.zip"));
+        assert!(looks_like_link(" magnet:?xt=urn:btih:abc "));
+        assert!(!looks_like_link("ciao https://example.com"));
+        assert!(!looks_like_link(""));
+        // 22:00–07:00 attraversa la mezzanotte
+        assert!(in_window(23 * 60, 22 * 60, 7 * 60));
+        assert!(in_window(3 * 60, 22 * 60, 7 * 60));
+        assert!(!in_window(12 * 60, 22 * 60, 7 * 60));
+        assert!(!in_window(100, 600, 600));
+        assert_eq!(effective_limit(true, 500, 0, 60, 22 * 60, 7 * 60), 0);
+        assert_eq!(effective_limit(false, 500, 0, 60, 22 * 60, 7 * 60), 500);
+    }
+
+    #[test]
+    fn preview_json_is_read() {
+        let j = r#"{"title":"Lezione 1","channel":"Impasti","duration":125.4,
+            "formats":[{"height":720,"filesize":1000},{"height":1080,"filesize_approx":5000}]}"#;
+        let p = parse_preview(j).unwrap();
+        assert_eq!(p.title, "Lezione 1");
+        assert_eq!(p.channel, "Impasti");
+        assert_eq!(p.duration_secs, Some(125));
+        assert_eq!(p.best_height, Some(1080));
+        assert_eq!(p.size_bytes, Some(5000));
+        assert!(parse_preview("{}").is_none());
+        let pl = parse_preview(r#"{"title":"Lista","entries":[{},{}]}"#).unwrap();
+        assert_eq!(pl.entries, Some(2));
     }
 
     #[test]

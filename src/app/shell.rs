@@ -240,7 +240,11 @@ impl App {
         ui.add_space(8.0);
         self.general_card(ui, &ctx);
         ui.add_space(8.0);
+        self.downloads_card(ui);
+        ui.add_space(8.0);
         self.network_card(ui);
+        ui.add_space(8.0);
+        self.access_card(ui);
         ui.add_space(8.0);
         card(ui, |ui| {
             ui.label(RichText::new(tr!("Avvisi e finestra", "Alerts and window")).strong());

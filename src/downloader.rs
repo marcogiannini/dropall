@@ -308,6 +308,20 @@ fn build_args(job: &Job, cfg: &Config, tools: &Toolset) -> Vec<String> {
             &["--limit-rate", &format!("{}K", cfg.speed_limit_kbps)],
         );
     }
+    // se la rete cade, yt-dlp riprova da solo, aspettando sempre un po' di più
+    if cfg.retry_auto {
+        add(
+            &mut a,
+            &[
+                "--retries",
+                "10",
+                "--fragment-retries",
+                "10",
+                "--retry-sleep",
+                "exp=1:30",
+            ],
+        );
+    }
     add(&mut a, &[
         "--progress",
         "--progress-template",
@@ -331,7 +345,7 @@ fn build_args(job: &Job, cfg: &Config, tools: &Toolset) -> Vec<String> {
         // si fa con il modello: yt-dlp trasforma ogni "/" dentro un valore in un carattere
         // innocuo, quindi finirebbe tutto nel nome del file. La sceglie Dropall (vedi
         // `probe_playlist_title`) e la passa a -P.
-        None => "%(playlist_index&{} - |)s%(title).150B.%(ext)s".into(),
+        None => crate::extras::name_template(&cfg.name_style).into(),
     });
 
     if (cfg.playlist || is_playlist_link(&job.target)) && job.out_name.is_none() {

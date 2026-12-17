@@ -414,6 +414,20 @@ impl App {
                         self.dm.move_item(id, false);
                     }
                 }
+                if it.state == State::Done {
+                    if let Some(p) = it.final_path.clone() {
+                        if ui
+                            .button(tr!(
+                                "Controlla il file (SHA-256)…",
+                                "Check the file (SHA-256)…"
+                            ))
+                            .clicked()
+                        {
+                            self.open_verify(p);
+                            ui.close();
+                        }
+                    }
+                }
                 if ui.button(tr!("Apri cartella", "Open folder")).clicked() {
                     let dir: PathBuf = it
                         .final_path
@@ -453,7 +467,7 @@ impl App {
     }
 }
 
-fn time_edit(ui: &mut egui::Ui, id: &str, minutes: &mut u16) {
+pub(super) fn time_edit(ui: &mut egui::Ui, id: &str, minutes: &mut u16) {
     let mut h = (*minutes / 60) as u32;
     let mut m = (*minutes % 60) as u32;
     ui.push_id(id, |ui| {

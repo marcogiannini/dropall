@@ -70,6 +70,20 @@ pub struct Config {
     pub proxy_url: String,
     /// avvia Dropall con il sistema
     pub autostart: bool,
+    /// come si chiamano i file di video e musica: default | title | channel | id
+    pub name_style: String,
+    /// riprova da solo i download interrotti per un problema di rete
+    pub retry_auto: bool,
+    /// limite di velocità diverso in una fascia oraria (di notte, di solito)
+    pub speed_sched: bool,
+    pub speed_night_kbps: u32,
+    /// minuti dalla mezzanotte
+    pub night_from: u16,
+    pub night_to: u16,
+    /// avvisa quando negli appunti c'è un link (solo quando la finestra torna attiva)
+    pub watch_clipboard: bool,
+    pub high_contrast: bool,
+    pub reduce_motion: bool,
 }
 
 impl Default for Config {
@@ -102,6 +116,15 @@ impl Default for Config {
             proxy_mode: "system".into(),
             proxy_url: String::new(),
             autostart: false,
+            name_style: "default".into(),
+            retry_auto: true,
+            speed_sched: false,
+            speed_night_kbps: 0,
+            night_from: 22 * 60,
+            night_to: 7 * 60,
+            watch_clipboard: false,
+            high_contrast: false,
+            reduce_motion: false,
             dm_connections: 8,
             speed_limit_kbps: 0,
             out_dir,

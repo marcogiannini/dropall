@@ -14,6 +14,33 @@ pub(super) struct Entry {
 /// Dalla più recente alla più vecchia. Ad ogni versione si aggiunge qui la sua voce.
 pub(super) const ENTRIES: &[Entry] = &[
     Entry {
+        version: "0.25.0",
+        it: &[
+            "La cronologia dei video e della musica ora resta anche dopo aver chiuso Dropall.",
+            "Riprova automatica: i download interrotti per la rete ripartono da soli (fino a 3 volte).",
+            "Controllo SHA-256: dal menu «Altro» di un file scaricato puoi incollare l'impronta pubblicata dal sito e verificare che il file sia identico.",
+            "Nelle impostazioni scegli come chiamare i file di video e musica (titolo, canale, data…).",
+            "Se negli appunti c'è un link, quando torni su Dropall ti propone di aggiungerlo (da attivare nelle impostazioni).",
+            "Limite di velocità a orari: una fascia (per esempio la notte) con un limite diverso.",
+            "«Anteprima…»: titolo, durata e qualità di un video o di una playlist prima di scaricarlo.",
+            "Esporta e importa le impostazioni da un file.",
+            "Alto contrasto e animazioni ridotte, nelle impostazioni.",
+            "Clic destro su un download dell'elenco: gli stessi comandi della scheda di dettaglio.",
+        ],
+        en: &[
+            "The history of videos and music now stays after you close Dropall.",
+            "Automatic retry: downloads interrupted by the network restart on their own (up to 3 times).",
+            "SHA-256 check: from the “More” menu of a finished file you can paste the checksum published by the site and verify the file is identical.",
+            "In the settings you choose how video and music files are named (title, channel, date…).",
+            "If the clipboard holds a link, when you come back to Dropall it offers to add it (turn it on in the settings).",
+            "Speed limit by time of day: a window (for example at night) with a different limit.",
+            "“Preview…”: title, length and quality of a video or playlist before downloading it.",
+            "Export and import the settings from a file.",
+            "High contrast and reduced animations, in the settings.",
+            "Right-click a download in the list: the same commands as the details panel.",
+        ],
+    },
+    Entry {
         version: "0.24.3",
         it: &[
             "Per macOS c'è ora un'unica app universale: funziona sia sui Mac con chip Apple sia su quelli Intel.",
@@ -285,18 +312,18 @@ mod tests {
 
     #[test]
     fn first_time_shows_the_latest_few_and_never_more_than_the_cap() {
-        let l = entries_since(ENTRIES, "", "0.24.3");
+        let l = entries_since(ENTRIES, "", "0.25.0");
         assert_eq!(l.len(), MAX_ENTRIES.min(ENTRIES.len()));
-        assert_eq!(l[0].version, "0.24.3");
+        assert_eq!(l[0].version, "0.25.0");
     }
 
     #[test]
     fn due_only_after_an_update_for_people_who_accepted_the_terms() {
         assert!(due("0.13.0", "0.14.0", true));
-        assert!(!due("0.24.3", "0.24.3", true));
+        assert!(!due("0.25.0", "0.25.0", true));
         assert!(!due("0.13.0", "0.14.0", false));
         // una versione senza voci (per esempio una correzione) non apre nulla
-        assert!(!due("0.24.3", "0.24.4", true));
+        assert!(!due("0.25.0", "0.25.1", true));
     }
 
     #[test]

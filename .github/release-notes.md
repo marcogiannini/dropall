@@ -9,6 +9,7 @@ Videos, music, files and torrents: paste a link, press a button, and Dropall doe
 </p>
 
 ### What's new
+- **Many small conveniences.** Video and music history survives restarts, interrupted downloads retry on their own, a *Check the file (SHA-256)* tool, file-name styles, a clipboard link offer, a speed limit by time of day, *Preview…* before downloading, export/import of settings, high contrast and reduced animations, and a right-click menu on the list.
 - **One macOS app for every Mac.** The macOS download is now a single universal app that runs on both Apple Silicon and Intel Macs.
 - **Minor UI fixes.** The details panel no longer overflows the window when a file uses many connections.
 - **Sidebar in medium windows.** The sidebar with the views and the file type now also shows in medium-sized windows, and the window opens a little wider.

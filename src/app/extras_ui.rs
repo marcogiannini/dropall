@@ -36,9 +36,12 @@ pub enum Cmd {
     AfterQuit,
     AfterSleep,
     AfterShutdown,
+    Preview,
+    ExportSettings,
+    ImportSettings,
 }
 
-const COMMANDS: [Cmd; 20] = [
+const COMMANDS: [Cmd; 23] = [
     Cmd::GoDownload,
     Cmd::GoQueues,
     Cmd::GoTorrent,
@@ -59,6 +62,9 @@ const COMMANDS: [Cmd; 20] = [
     Cmd::AfterQuit,
     Cmd::AfterSleep,
     Cmd::AfterShutdown,
+    Cmd::Preview,
+    Cmd::ExportSettings,
+    Cmd::ImportSettings,
 ];
 
 fn cmd_label(c: Cmd) -> &'static str {
@@ -100,6 +106,18 @@ fn cmd_label(c: Cmd) -> &'static str {
             "Show keyboard shortcuts"
         ),
         Cmd::Report => tr!("Segnala un problema", "Report a problem"),
+        Cmd::Preview => tr!(
+            "Anteprima di un video prima di scaricarlo…",
+            "Preview a video before downloading…"
+        ),
+        Cmd::ExportSettings => tr!(
+            "Esporta le impostazioni in un file…",
+            "Export settings to a file…"
+        ),
+        Cmd::ImportSettings => tr!(
+            "Importa le impostazioni da un file…",
+            "Import settings from a file…"
+        ),
         Cmd::AfterNothing => tr!(
             "Alla fine dei download: non fare niente",
             "When downloads finish: do nothing"
@@ -152,6 +170,40 @@ pub struct ExtraUi {
     /// è stato visto almeno un download in corso da quando si è scelta l'azione
     armed: bool,
     countdown: Option<Instant>,
+    verify: Option<VerifyUi>,
+    preview: Option<PreviewUi>,
+    /// link trovato negli appunti, in attesa di una risposta
+    clip_offer: Option<String>,
+    last_clip: String,
+    was_focused: bool,
+    /// riprove automatiche dei file: id → (tentativi, quando è fallito)
+    retries: std::collections::HashMap<u64, (u8, Option<Instant>)>,
+    pub(super) applied_limit: Option<u32>,
+    pub(super) access_applied: Option<(bool, bool)>,
+}
+
+enum VerifyState {
+    Idle,
+    Working(Receiver<Result<String, String>>),
+    Done(Result<String, String>),
+}
+
+pub struct VerifyUi {
+    path: std::path::PathBuf,
+    expected: String,
+    state: VerifyState,
+}
+
+enum PreviewState {
+    Idle,
+    Loading(Receiver<Result<extras::Preview, String>>),
+    Ready(extras::Preview),
+    Failed(String),
+}
+
+pub struct PreviewUi {
+    url: String,
+    state: PreviewState,
 }
 
 impl App {
@@ -218,6 +270,19 @@ impl App {
                 crate::selfupdate::CURRENT,
                 self.tools.ytdlp.as_deref().unwrap_or("?"),
             )),
+            Cmd::Preview => {
+                let first = self
+                    .home
+                    .input
+                    .lines()
+                    .map(str::trim)
+                    .find(|l| !l.is_empty())
+                    .unwrap_or("")
+                    .to_string();
+                self.open_preview(first);
+            }
+            Cmd::ExportSettings => self.export_settings(),
+            Cmd::ImportSettings => self.import_settings(),
             Cmd::AfterNothing => self.set_after_all(AfterAll::Nothing),
             Cmd::AfterQuit => self.set_after_all(AfterAll::Quit),
             Cmd::AfterSleep => self.set_after_all(AfterAll::Sleep),
@@ -279,6 +344,503 @@ impl App {
             text.push('\n');
         }
         let _ = std::fs::write(p, text);
+    }
+
+    // ------------------------------------------------------------ cronologia
+
+    /// Salva i video finiti, perché restino alla prossima apertura.
+    pub(super) fn save_history(&self) {
+        use super::home::Class;
+        let items: Vec<extras::HistJob> = self
+            .jobs
+            .iter()
+            .filter(|j| matches!(super::job_class(j.state), Class::Done | Class::Failed))
+            .map(|j| extras::HistJob {
+                label: j.label.clone(),
+                ok: super::job_class(j.state) == Class::Done,
+                detail: j.detail.clone(),
+            })
+            .collect();
+        extras::save_history(&items);
+    }
+
+    // ------------------------------------------------------------ velocità a orari
+
+    /// Limite in vigore adesso (KB/s, 0 = nessuno).
+    pub(super) fn effective_limit(&self) -> u32 {
+        extras::effective_limit(
+            self.cfg.speed_sched,
+            self.cfg.speed_limit_kbps,
+            self.cfg.speed_night_kbps,
+            extras::now_minutes(),
+            self.cfg.night_from,
+            self.cfg.night_to,
+        )
+    }
+
+    fn speed_tick(&mut self) {
+        let eff = self.effective_limit();
+        if self.ex.applied_limit != Some(eff) {
+            self.ex.applied_limit = Some(eff);
+            self.dm.set_speed_limit_kbps(eff);
+            self.hub.set_limits(eff, self.cfg.torrent_up_kbps);
+        }
+    }
+
+    // ------------------------------------------------------------ riprova automatica
+
+    fn retry_tick(&mut self) {
+        if !self.cfg.retry_auto {
+            self.ex.retries.clear();
+            return;
+        }
+        let items = self.dm.snapshot().items;
+        for it in items {
+            match it.state {
+                State::Done => {
+                    self.ex.retries.remove(&it.id);
+                }
+                State::Failed => {
+                    let e = self.ex.retries.entry(it.id).or_insert((0, None));
+                    if e.0 >= 3 || !extras::is_retryable(&it.error) {
+                        continue;
+                    }
+                    let since = *e.1.get_or_insert_with(Instant::now);
+                    if since.elapsed().as_secs() >= extras::retry_delay_secs(e.0 + 1) {
+                        e.0 += 1;
+                        e.1 = None;
+                        self.dm.resume(it.id);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ accessibilità
+
+    fn access_tick(&mut self, ctx: &egui::Context) {
+        let now = (self.cfg.high_contrast, self.cfg.reduce_motion);
+        if self.ex.access_applied == Some(now) {
+            return;
+        }
+        self.ex.access_applied = Some(now);
+        super::apply_access(ctx, now.0, now.1);
+    }
+
+    // ------------------------------------------------------------ appunti
+
+    fn clip_tick(&mut self, ctx: &egui::Context) {
+        let focused = ctx.input(|i| i.focused);
+        let gained = focused && !self.ex.was_focused;
+        self.ex.was_focused = focused;
+        if gained && self.cfg.watch_clipboard {
+            if let Ok(mut cb) = arboard::Clipboard::new() {
+                if let Ok(t) = cb.get_text() {
+                    let t = t.trim().to_string();
+                    if extras::looks_like_link(&t)
+                        && t != self.ex.last_clip
+                        && !self.home.input.contains(&t)
+                    {
+                        self.ex.last_clip = t.clone();
+                        self.ex.clip_offer = Some(t);
+                    }
+                }
+            }
+        }
+        let Some(link) = self.ex.clip_offer.clone() else {
+            return;
+        };
+        let mut take = false;
+        let mut drop = false;
+        egui::Window::new(tr!("Hai copiato un link", "You copied a link"))
+            .anchor(egui::Align2::CENTER_TOP, [0.0, 16.0])
+            .collapsible(false)
+            .resizable(false)
+            .fixed_size([460.0, 0.0])
+            .show(ctx, |ui| {
+                ui.add(egui::Label::new(&link).truncate());
+                ui.horizontal(|ui| {
+                    if ui.button(tr!("Aggiungi", "Add")).clicked() {
+                        take = true;
+                    }
+                    if ui.button(tr!("Ignora", "Ignore")).clicked() {
+                        drop = true;
+                    }
+                });
+            });
+        if take {
+            if !self.home.input.is_empty() && !self.home.input.ends_with('\n') {
+                self.home.input.push('\n');
+            }
+            self.home.input.push_str(&link);
+            self.go_to(ctx, Page::Download);
+        }
+        if take || drop {
+            self.ex.clip_offer = None;
+        }
+    }
+
+    // ------------------------------------------------------------ impronta SHA-256
+
+    pub(super) fn open_verify(&mut self, path: std::path::PathBuf) {
+        self.ex.verify = Some(VerifyUi {
+            path,
+            expected: String::new(),
+            state: VerifyState::Idle,
+        });
+    }
+
+    fn verify_window(&mut self, ctx: &egui::Context) {
+        let Some(v) = self.ex.verify.as_mut() else {
+            return;
+        };
+        if let VerifyState::Working(rx) = &v.state {
+            match rx.try_recv() {
+                Ok(r) => v.state = VerifyState::Done(r),
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    ctx.request_repaint_after(Duration::from_millis(200))
+                }
+                Err(_) => v.state = VerifyState::Done(Err(String::new())),
+            }
+        }
+        let mut open = true;
+        let mut start = false;
+        egui::Window::new(tr!("Controlla il file (SHA-256)", "Check the file (SHA-256)"))
+            .open(&mut open)
+            .collapsible(false)
+            .default_width(520.0)
+            .show(ctx, |ui| {
+                ui.add(egui::Label::new(v.path.to_string_lossy()).truncate());
+                ui.label(tr!(
+                    "Incolla l'impronta SHA-256 pubblicata dal sito da cui hai scaricato il file.",
+                    "Paste the SHA-256 checksum published by the site you downloaded the file from."
+                ));
+                ui.add(
+                    egui::TextEdit::singleline(&mut v.expected)
+                        .hint_text("sha256…")
+                        .desired_width(f32::INFINITY),
+                );
+                let ok = extras::normalize_hash(&v.expected).is_some();
+                ui.add_enabled_ui(ok && !matches!(v.state, VerifyState::Working(_)), |ui| {
+                    if ui.button(tr!("Controlla", "Check")).clicked() {
+                        start = true;
+                    }
+                });
+                if !ok && !v.expected.trim().is_empty() {
+                    ui.colored_label(
+                        super::WARN,
+                        tr!(
+                            "Non sembra un'impronta SHA-256 (servono 64 cifre esadecimali).",
+                            "This does not look like a SHA-256 checksum (64 hex digits needed)."
+                        ),
+                    );
+                }
+                match &v.state {
+                    VerifyState::Idle => {}
+                    VerifyState::Working(_) => {
+                        ui.label(tr!("Calcolo l'impronta…", "Computing the checksum…"));
+                    }
+                    VerifyState::Done(Ok(h)) => {
+                        let want = extras::normalize_hash(&v.expected);
+                        if want.as_deref() == Some(h.as_str()) {
+                            ui.colored_label(
+                                super::OK,
+                                tr!(
+                                    "Il file è identico a quello pubblicato.",
+                                    "The file is identical to the published one."
+                                ),
+                            );
+                        } else {
+                            ui.colored_label(
+                                super::ERR,
+                                tr!(
+                                    "Il file è DIVERSO: potrebbe essere corrotto o modificato. Scaricalo di nuovo.",
+                                    "The file is DIFFERENT: it may be corrupted or altered. Download it again."
+                                ),
+                            );
+                            ui.label(format!("{}: {h}", tr!("Impronta del tuo file", "Your file's checksum")));
+                        }
+                    }
+                    VerifyState::Done(Err(e)) => {
+                        ui.colored_label(super::ERR, e.clone());
+                    }
+                }
+            });
+        if start {
+            let path = v.path.clone();
+            let (tx, rx) = channel();
+            let repaint = ctx.clone();
+            std::thread::spawn(move || {
+                let r = extras::sha256_file(&path).map_err(|e| e.to_string());
+                let _ = tx.send(r);
+                repaint.request_repaint();
+            });
+            v.state = VerifyState::Working(rx);
+        }
+        if !open {
+            self.ex.verify = None;
+        }
+    }
+
+    // ------------------------------------------------------------ anteprima
+
+    pub(super) fn open_preview(&mut self, url: String) {
+        self.ex.preview = Some(PreviewUi {
+            url,
+            state: PreviewState::Idle,
+        });
+    }
+
+    fn preview_window(&mut self, ctx: &egui::Context) {
+        let Some(p) = self.ex.preview.as_mut() else {
+            return;
+        };
+        if let PreviewState::Loading(rx) = &p.state {
+            match rx.try_recv() {
+                Ok(Ok(v)) => p.state = PreviewState::Ready(v),
+                Ok(Err(e)) => p.state = PreviewState::Failed(e),
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    ctx.request_repaint_after(Duration::from_millis(200))
+                }
+                Err(_) => p.state = PreviewState::Failed(String::new()),
+            }
+        }
+        let mut open = true;
+        let mut go = false;
+        let mut add = false;
+        egui::Window::new(tr!("Anteprima", "Preview"))
+            .open(&mut open)
+            .collapsible(false)
+            .default_width(520.0)
+            .show(ctx, |ui| {
+                ui.label(tr!(
+                    "Vedi titolo, durata e qualità di un video o di una playlist prima di scaricarlo.",
+                    "See the title, length and quality of a video or playlist before downloading it."
+                ));
+                ui.horizontal(|ui| {
+                    let r = ui.add(
+                        egui::TextEdit::singleline(&mut p.url)
+                            .hint_text("https://…")
+                            .desired_width(360.0),
+                    );
+                    go = ui.button(tr!("Mostra", "Show")).clicked()
+                        || (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+                    go &= !p.url.trim().is_empty();
+                });
+                match &p.state {
+                    PreviewState::Idle => {}
+                    PreviewState::Loading(_) => {
+                        ui.label(tr!("Chiedo i dati…", "Fetching the details…"));
+                    }
+                    PreviewState::Failed(e) => {
+                        ui.colored_label(
+                            super::WARN,
+                            if e.is_empty() {
+                                tr!("Non sono riuscito a leggere questo link.", "Could not read this link.").to_string()
+                            } else {
+                                e.clone()
+                            },
+                        );
+                    }
+                    PreviewState::Ready(v) => {
+                        ui.add_space(6.0);
+                        ui.label(RichText::new(&v.title).strong().size(17.0));
+                        if !v.channel.is_empty() {
+                            ui.label(&v.channel);
+                        }
+                        if let Some(n) = v.entries {
+                            ui.label(tr!(
+                                format!("Playlist con {n} video (guardo i primi 50)"),
+                                format!("Playlist with {n} videos (looking at the first 50)")
+                            ));
+                        }
+                        if let Some(d) = v.duration_secs {
+                            ui.label(format!("{} {}", tr!("Durata", "Length"), dm::fmt_hms(d)));
+                        }
+                        if let Some(h) = v.best_height {
+                            ui.label(format!("{} {h}p", tr!("Qualità migliore", "Best quality")));
+                        }
+                        if let Some(s) = v.size_bytes {
+                            ui.label(format!(
+                                "{} {}",
+                                tr!("Dimensione stimata (al massimo)", "Estimated size (at most)"),
+                                dm::fmt_size(s)
+                            ));
+                        }
+                        ui.add_space(6.0);
+                        if ui.button(tr!("Aggiungi ai link da scaricare", "Add to the links to download")).clicked() {
+                            add = true;
+                        }
+                    }
+                }
+            });
+        if go {
+            let url = p.url.trim().to_string();
+            let url = if url.contains("://") {
+                url
+            } else {
+                format!("https://{url}")
+            };
+            let cfg = self.dl.clone();
+            let (tx, rx) = channel();
+            let repaint = ctx.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(extras::run_preview(&url, &cfg));
+                repaint.request_repaint();
+            });
+            p.state = PreviewState::Loading(rx);
+        }
+        let url = p.url.trim().to_string();
+        if !open {
+            self.ex.preview = None;
+        }
+        if add {
+            if !self.home.input.is_empty() && !self.home.input.ends_with('\n') {
+                self.home.input.push('\n');
+            }
+            self.home.input.push_str(&url);
+            self.ex.preview = None;
+            self.go_to(ctx, Page::Download);
+        }
+    }
+
+    // ------------------------------------------------------------ impostazioni
+
+    fn export_settings(&mut self) {
+        let Some(p) = rfd::FileDialog::new()
+            .set_file_name("dropall-impostazioni.json")
+            .save_file()
+        else {
+            return;
+        };
+        match serde_json::to_string_pretty(&self.cfg) {
+            Ok(t) => {
+                let _ = std::fs::write(p, t);
+                self.sr_say(tr!("Impostazioni esportate", "Settings exported"));
+            }
+            Err(e) => self.sr_say(&e.to_string()),
+        }
+    }
+
+    fn import_settings(&mut self) {
+        let Some(p) = rfd::FileDialog::new()
+            .add_filter("JSON", &["json"])
+            .pick_file()
+        else {
+            return;
+        };
+        let parsed = std::fs::read_to_string(&p)
+            .map_err(|e| e.to_string())
+            .and_then(|t| {
+                serde_json::from_str::<crate::config::Config>(&t).map_err(|e| e.to_string())
+            });
+        match parsed {
+            Ok(mut c) => {
+                // ciò che riguarda questo computer o l'accettazione delle avvertenze non si importa
+                c.terms_accepted = self.cfg.terms_accepted;
+                c.last_seen_version = self.cfg.last_seen_version.clone();
+                self.cfg = c;
+                self.ex.applied_limit = None;
+                self.ex.access_applied = None;
+                self.sr_say(tr!("Impostazioni importate", "Settings imported"));
+            }
+            Err(e) => self.sr_say(&format!("{}: {e}", tr!("File non valido", "Invalid file"))),
+        }
+    }
+
+    /// Scheda delle impostazioni: nomi dei file, riprova, orari di velocità, appunti.
+    pub(super) fn downloads_card(&mut self, ui: &mut egui::Ui) {
+        card(ui, |ui| {
+            let weak = ui.visuals().weak_text_color();
+            ui.label(RichText::new(tr!("Comodità", "Conveniences")).strong());
+            egui::ComboBox::from_label(tr!(
+                "Nome dei file di video e musica",
+                "Name of video and music files"
+            ))
+            .selected_text(extras::name_style_label(&self.cfg.name_style))
+            .show_ui(ui, |ui| {
+                for s in extras::NAME_STYLES {
+                    if ui
+                        .selectable_label(self.cfg.name_style == s, extras::name_style_label(s))
+                        .clicked()
+                    {
+                        self.cfg.name_style = s.to_string();
+                    }
+                }
+            });
+            ui.checkbox(
+                &mut self.cfg.retry_auto,
+                tr!(
+                    "Riprova da solo i download interrotti per la rete",
+                    "Retry downloads interrupted by the network automatically"
+                ),
+            );
+            ui.checkbox(
+                &mut self.cfg.watch_clipboard,
+                tr!(
+                    "Avvisami se negli appunti c'è un link (quando torno su Dropall)",
+                    "Tell me if the clipboard has a link (when I come back to Dropall)"
+                ),
+            );
+            ui.separator();
+            ui.checkbox(
+                &mut self.cfg.speed_sched,
+                tr!(
+                    "Usa un limite di velocità diverso in una fascia oraria",
+                    "Use a different speed limit during a time of day"
+                ),
+            );
+            if self.cfg.speed_sched {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(tr!("Dalle", "From"));
+                    super::dm_tab::time_edit(ui, "night_from", &mut self.cfg.night_from);
+                    ui.label(tr!("alle", "to"));
+                    super::dm_tab::time_edit(ui, "night_to", &mut self.cfg.night_to);
+                    ui.label(tr!("limite (KB/s, 0 = nessuno)", "limit (KB/s, 0 = none)"));
+                    ui.add(
+                        egui::DragValue::new(&mut self.cfg.speed_night_kbps)
+                            .range(0..=1_000_000)
+                            .speed(10.0),
+                    )
+                    .widget_info(|| {
+                        egui::WidgetInfo::labeled(
+                            egui::Role::SpinButton,
+                            true,
+                            tr!(
+                                "Limite nella fascia oraria, KB/s",
+                                "Limit in the time window, KB/s"
+                            ),
+                        )
+                    });
+                });
+                ui.label(
+                    RichText::new(tr!(
+                        "Fuori dalla fascia vale il limite generale della scheda «Velocità».",
+                        "Outside the window the general limit from the “Speed” card applies."
+                    ))
+                    .small()
+                    .color(weak),
+                );
+            }
+        });
+    }
+
+    /// Scheda delle impostazioni: aspetto e accessibilità.
+    pub(super) fn access_card(&mut self, ui: &mut egui::Ui) {
+        card(ui, |ui| {
+            ui.label(
+                RichText::new(tr!("Aspetto e accessibilità", "Look and accessibility")).strong(),
+            );
+            ui.checkbox(
+                &mut self.cfg.high_contrast,
+                tr!("Alto contrasto", "High contrast"),
+            );
+            ui.checkbox(
+                &mut self.cfg.reduce_motion,
+                tr!("Riduci le animazioni", "Reduce animations"),
+            );
+        });
     }
 
     /// La coda dove mettere i file: quella scelta in Code, o una dedicata a «Stasera» / «Dopo gli altri».
@@ -377,6 +939,12 @@ impl App {
         self.shortcuts_window(ctx);
         self.site_window(ctx);
         self.clear_window(ctx);
+        self.verify_window(ctx);
+        self.preview_window(ctx);
+        self.clip_tick(ctx);
+        self.speed_tick();
+        self.retry_tick();
+        self.access_tick(ctx);
         self.after_all_tick(ctx);
         self.after_others_tick();
     }
@@ -905,8 +1473,11 @@ impl App {
                 let ctx = ui.ctx().clone();
                 for c in [
                     Cmd::SiteFiles,
+                    Cmd::Preview,
                     Cmd::Import,
                     Cmd::Export,
+                    Cmd::ExportSettings,
+                    Cmd::ImportSettings,
                     Cmd::Shortcuts,
                     Cmd::Report,
                 ] {

@@ -186,7 +186,7 @@ fn key_of(r: &Row) -> String {
 pub(super) fn row(ui: &mut egui::Ui, r: &Row, actions: impl FnOnce(&mut egui::Ui)) {
     let key = key_of(r);
     match MODE.with(|c| c.get()) {
-        Mode::List => list_item(ui, r, key),
+        Mode::List => list_item(ui, r, key, actions),
         Mode::Detail => {
             if SEL.with(|s| *s.borrow() == key) {
                 detail(ui, r, actions);
@@ -196,7 +196,7 @@ pub(super) fn row(ui: &mut egui::Ui, r: &Row, actions: impl FnOnce(&mut egui::Ui
 }
 
 /// Voce compatta: nome, stato e una sottile barra di avanzamento.
-fn list_item(ui: &mut egui::Ui, r: &Row, key: String) {
+fn list_item(ui: &mut egui::Ui, r: &Row, key: String, actions: impl FnOnce(&mut egui::Ui)) {
     if hidden_by_filter(&r.name)
         || TYPE
             .with(|c| c.get())
@@ -217,9 +217,11 @@ fn list_item(ui: &mut egui::Ui, r: &Row, key: String) {
             format!("{}: {}", r.name, r.status),
         )
     });
-    if resp.clicked() {
+    if resp.clicked() || resp.secondary_clicked() {
         SEL.with(|s| *s.borrow_mut() = key);
     }
+    // clic destro: gli stessi comandi della scheda di dettaglio
+    resp.context_menu(|ui| actions(ui));
     let p = ui.painter();
     if selected {
         p.rect_filled(

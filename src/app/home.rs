@@ -373,6 +373,24 @@ impl App {
                     self.home.input.clear();
                 }
                 if ui
+                    .small_button(tr!("Anteprima…", "Preview…"))
+                    .on_hover_text(tr!(
+                        "Titolo, durata e qualità di un video prima di scaricarlo",
+                        "Title, length and quality of a video before downloading it"
+                    ))
+                    .clicked()
+                {
+                    let first = self
+                        .home
+                        .input
+                        .lines()
+                        .map(str::trim)
+                        .find(|l| !l.is_empty())
+                        .unwrap_or("")
+                        .to_string();
+                    self.open_preview(first);
+                }
+                if ui
                     .small_button(tr!("Apri file .torrent…", "Open .torrent file…"))
                     .on_hover_text(tr!(
                         "Scegli uno o più file .torrent dal computer",

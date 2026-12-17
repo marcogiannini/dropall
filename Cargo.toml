@@ -1,6 +1,6 @@
 [package]
 name = "dropall"
-version = "0.24.3"
+version = "0.25.0"
 edition = "2021"
 rust-version = "1.85"
 description = "Universal downloader: video and music from YouTube and Spotify, plus a download manager for any file"
@@ -41,6 +41,8 @@ notify-rust = "4"
 flate2 = "1"
 tar = "0.4"
 sha2 = "0.10"
+# lettura degli appunti (solo se l'utente attiva «Avvisami se copio un link»)
+arboard = { version = "3", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 ksni = { version = "0.3", features = ["blocking"] }

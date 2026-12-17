@@ -3,6 +3,7 @@
 use crate::config::{Config, Mode};
 use crate::dm;
 use crate::downloader::{self, Emit, Event, Toolset};
+use crate::extras;
 use crate::selfupdate::{self, Release};
 use crate::tools;
 use crate::tr;
@@ -357,6 +358,20 @@ impl App {
             update_auto: false,
             logo,
         };
+        for h in extras::load_history() {
+            app.jobs.push(JobUi {
+                id: app.next_id,
+                label: h.label,
+                pct: if h.ok { 1.0 } else { 0.0 },
+                detail: h.detail,
+                state: if h.ok {
+                    JobState::Done
+                } else {
+                    JobState::Failed
+                },
+            });
+            app.next_id += 1;
+        }
         cc.egui_ctx
             .set_zoom_factor(app.cfg.ui_scale.clamp(0.8, 2.0));
         if !initial.is_empty() {
@@ -524,7 +539,11 @@ impl App {
 
     /// Avvia un elenco di video e musica con le sue opzioni.
     fn begin_batch(&mut self, ctx: &egui::Context, inputs: Vec<String>, cfg: Config) {
-        self.jobs.clear();
+        // i video già finiti restano nella cronologia
+        self.jobs
+            .retain(|j| matches!(j.state, JobState::Done | JobState::Failed));
+        let mut cfg = cfg;
+        cfg.speed_limit_kbps = self.effective_limit();
         self.running = true;
         self.cancel.store(false, Ordering::Relaxed);
 
@@ -681,6 +700,7 @@ impl App {
                         j.pct = if ok { 1.0 } else { j.pct };
                         j.detail = detail;
                     }
+                    self.save_history();
                 }
                 Event::Finished => {
                     self.running = false;
@@ -738,7 +758,7 @@ impl eframe::App for App {
         }
         if now != self.dm_saved {
             if now.2 != self.dm_saved.2 {
-                self.hub.set_limits(now.2, now.5);
+                self.ex.applied_limit = None;
             }
             self.dm_saved = now;
             self.cfg.save();
@@ -1583,6 +1603,29 @@ fn load_logo(ctx: &egui::Context) -> egui::TextureHandle {
     let size = [img.width() as usize, img.height() as usize];
     let color = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
     ctx.load_texture("logo", color, egui::TextureOptions::LINEAR)
+}
+
+/// Alto contrasto e animazioni ridotte: si rifà lo stile di base e poi si applicano le scelte.
+pub(crate) fn apply_access(ctx: &egui::Context, high_contrast: bool, reduce_motion: bool) {
+    configure_style(ctx);
+    ctx.all_styles_mut(|style| {
+        style.animation_time = if reduce_motion { 0.0 } else { 1.0 / 12.0 };
+        if high_contrast {
+            let v = &mut style.visuals;
+            let white = Color32::WHITE;
+            v.weak_text_color = Some(Color32::from_rgb(225, 225, 225));
+            v.panel_fill = Color32::BLACK;
+            v.window_fill = Color32::BLACK;
+            v.extreme_bg_color = Color32::BLACK;
+            v.faint_bg_color = Color32::from_rgb(20, 20, 20);
+            v.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0, white);
+            v.widgets.inactive.fg_stroke = egui::Stroke::new(1.0, white);
+            v.widgets.noninteractive.bg_stroke =
+                egui::Stroke::new(1.5, Color32::from_rgb(170, 170, 170));
+            v.widgets.inactive.bg_stroke = egui::Stroke::new(1.5, Color32::from_rgb(210, 210, 210));
+            v.widgets.hovered.bg_stroke = egui::Stroke::new(2.0, ACCENT_TEXT);
+        }
+    });
 }
 
 fn configure_style(ctx: &egui::Context) {
