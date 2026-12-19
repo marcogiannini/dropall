@@ -33,6 +33,10 @@ pub struct Config {
     pub dm_dir: PathBuf,
     /// download manager: connessioni per file (1-16)
     pub dm_connections: u8,
+    /// quanti file scaricare insieme (per coda)
+    pub dm_parallel: u8,
+    /// con più file: "ask" chiede, "all" li avvia tutti, "first" avvia solo il primo, "limit" usa il numero delle impostazioni
+    pub multi_choice: String,
     /// limite di velocità in KB/s per tutti i download (0 = nessun limite)
     pub speed_limit_kbps: u32,
     /// torrent: cartella di destinazione
@@ -126,6 +130,8 @@ impl Default for Config {
             high_contrast: false,
             reduce_motion: false,
             dm_connections: 8,
+            dm_parallel: 3,
+            multi_choice: "ask".into(),
             speed_limit_kbps: 0,
             out_dir,
             video_container: "mp4".into(),

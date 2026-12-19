@@ -171,6 +171,7 @@ pub struct ExtraUi {
     armed: bool,
     countdown: Option<Instant>,
     verify: Option<VerifyUi>,
+    multi: Option<MultiAsk>,
     preview: Option<PreviewUi>,
     /// link trovato negli appunti, in attesa di una risposta
     clip_offer: Option<String>,
@@ -180,6 +181,16 @@ pub struct ExtraUi {
     retries: std::collections::HashMap<u64, (u8, Option<Instant>)>,
     pub(super) applied_limit: Option<u32>,
     pub(super) access_applied: Option<(bool, bool)>,
+}
+
+/// Più file da avviare adesso: si chiede se partono tutti o solo il primo.
+pub struct MultiAsk {
+    lines: Vec<String>,
+    queue: u64,
+    own: u32,
+    /// le opzioni valide al momento dell'aggiunta (cartella, connessioni…)
+    dl: crate::config::Config,
+    remember: bool,
 }
 
 enum VerifyState {
@@ -346,6 +357,123 @@ impl App {
         let _ = std::fs::write(p, text);
     }
 
+    // ------------------------------------------------------------ più file insieme
+
+    /// Aggiunge i file e, se `now`, li avvia. Con più di un file chiede se partono tutti
+    /// insieme o solo il primo (a meno che nelle impostazioni non sia già deciso).
+    /// Restituisce quanti link validi ci sono.
+    pub(super) fn queue_files(
+        &mut self,
+        lines: Vec<String>,
+        queue: u64,
+        own: u32,
+        now: bool,
+    ) -> usize {
+        let valid = lines
+            .iter()
+            .filter(|l| l.starts_with("http://") || l.starts_with("https://"))
+            .count();
+        if valid == 0 {
+            return 0;
+        }
+        if !now {
+            return self.add_file_downloads(&lines, queue, own);
+        }
+        if valid >= 2 && self.cfg.multi_choice == "ask" {
+            self.ex.multi = Some(MultiAsk {
+                lines,
+                queue,
+                own,
+                dl: self.dl.clone(),
+                remember: false,
+            });
+            return valid;
+        }
+        let choice = self.cfg.multi_choice.clone();
+        self.run_files(lines, queue, own, &choice)
+    }
+
+    /// `choice`: "all" tutti insieme, "first" solo il primo, altro = il numero delle impostazioni.
+    fn run_files(&mut self, lines: Vec<String>, queue: u64, own: u32, choice: &str) -> usize {
+        let n = self.add_file_downloads(&lines, queue, own);
+        if n > 0 {
+            let at_once = match choice {
+                "all" => n.min(dm::MAX_PARALLEL as usize) as u8,
+                "first" => 1,
+                _ => self.cfg.dm_parallel,
+            };
+            self.dm.start_queue_n(queue, at_once);
+        }
+        n
+    }
+
+    fn multi_window(&mut self, ctx: &egui::Context) {
+        let Some(m) = self.ex.multi.as_mut() else {
+            return;
+        };
+        let count = m.lines.len();
+        let mut pick: Option<&'static str> = None;
+        let mut cancel = false;
+        egui::Window::new(tr!("Più file da scaricare", "Several files to download"))
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .fixed_size([460.0, 0.0])
+            .show(ctx, |ui| {
+                ui.label(
+                    RichText::new(tr!(
+                        format!("Hai aggiunto {count} file. Come vuoi iniziare?"),
+                        format!("You added {count} files. How do you want to start?")
+                    ))
+                    .strong(),
+                );
+                ui.add_space(6.0);
+                if ui
+                    .button(tr!(
+                        "Inizia subito tutti insieme",
+                        "Start all of them now, together"
+                    ))
+                    .clicked()
+                {
+                    pick = Some("all");
+                }
+                if ui
+                    .button(tr!(
+                        "Inizia solo il primo e metti gli altri in coda",
+                        "Start only the first and queue the rest"
+                    ))
+                    .clicked()
+                {
+                    pick = Some("first");
+                }
+                ui.add_space(4.0);
+                ui.checkbox(
+                    &mut m.remember,
+                    tr!(
+                        "Ricorda la scelta (si cambia nelle impostazioni)",
+                        "Remember my choice (change it in the settings)"
+                    ),
+                );
+                if ui.button(tr!("Annulla", "Cancel")).clicked() {
+                    cancel = true;
+                }
+            });
+        if cancel {
+            self.ex.multi = None;
+            return;
+        }
+        if let Some(choice) = pick {
+            if let Some(m) = self.ex.multi.take() {
+                if m.remember {
+                    self.cfg.multi_choice = choice.to_string();
+                }
+                let saved = std::mem::replace(&mut self.dl, m.dl);
+                self.run_files(m.lines, m.queue, m.own, choice);
+                self.dl = saved;
+            }
+        }
+    }
+
     // ------------------------------------------------------------ cronologia
 
     /// Salva i video finiti, perché restino alla prossima apertura.
@@ -379,6 +507,7 @@ impl App {
     }
 
     fn speed_tick(&mut self) {
+        self.dm.set_parallel(self.cfg.dm_parallel);
         let eff = self.effective_limit();
         if self.ex.applied_limit != Some(eff) {
             self.ex.applied_limit = Some(eff);
@@ -769,6 +898,32 @@ impl App {
                     }
                 }
             });
+            ui.horizontal_wrapped(|ui| {
+                ui.label(tr!("File scaricati insieme", "Files downloaded together"));
+                ui.add(egui::DragValue::new(&mut self.cfg.dm_parallel).range(1..=dm::MAX_PARALLEL))
+                    .widget_info(|| {
+                        egui::WidgetInfo::labeled(
+                            egui::Role::SpinButton,
+                            true,
+                            tr!("File scaricati insieme", "Files downloaded together"),
+                        )
+                    });
+            });
+            egui::ComboBox::from_label(tr!(
+                "Quando aggiungi più file",
+                "When you add several files"
+            ))
+            .selected_text(multi_label(&self.cfg.multi_choice))
+            .show_ui(ui, |ui| {
+                for s in ["ask", "all", "first", "limit"] {
+                    if ui
+                        .selectable_label(self.cfg.multi_choice == s, multi_label(s))
+                        .clicked()
+                    {
+                        self.cfg.multi_choice = s.to_string();
+                    }
+                }
+            });
             ui.checkbox(
                 &mut self.cfg.retry_auto,
                 tr!(
@@ -940,6 +1095,7 @@ impl App {
         self.site_window(ctx);
         self.clear_window(ctx);
         self.verify_window(ctx);
+        self.multi_window(ctx);
         self.preview_window(ctx);
         self.clip_tick(ctx);
         self.speed_tick();
@@ -1309,8 +1465,7 @@ impl App {
                 self.dm_ui.queue = queues.first().map(|q| q.id).unwrap_or(1);
             }
             let q = self.dm_ui.queue;
-            if self.add_file_downloads(&urls, q, 0) > 0 {
-                self.dm.start_queue(q);
+            if self.queue_files(urls, q, 0, true) > 0 {
                 self.ex.site = None;
                 self.go_to(ctx, Page::Download);
             }
@@ -1487,5 +1642,20 @@ impl App {
                 }
             });
         });
+    }
+}
+
+fn multi_label(s: &str) -> &'static str {
+    match s {
+        "all" => tr!("Avvia tutti subito", "Start all at once"),
+        "first" => tr!(
+            "Avvia solo il primo, gli altri in coda",
+            "Start only the first, queue the rest"
+        ),
+        "limit" => tr!(
+            "Avvia secondo «File insieme»",
+            "Start as many as “Files together”"
+        ),
+        _ => tr!("Chiedimelo ogni volta", "Ask me every time"),
     }
 }

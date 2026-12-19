@@ -159,6 +159,8 @@ pub struct HomeUi {
     pub page: Page,
     /// mostra le opzioni di questo download anche senza un link incollato
     pub show_options: bool,
+    /// gruppi chiusi nell'elenco: in corso, in coda, finiti, con errori
+    pub collapsed: [bool; 4],
 }
 
 /// Pagine della barra laterale.
@@ -668,13 +670,9 @@ impl App {
             };
             let when = std::mem::take(&mut self.home.when);
             let queue = self.queue_for(when);
-            let n = self.add_file_downloads(&files, queue, own);
-            if n > 0 {
-                // «Stasera» parte dall'orario; «Dopo gli altri» parte quando il resto è finito
-                if when == When::Now {
-                    self.dm.start_queue(queue);
-                }
-            } else {
+            // «Stasera» parte dall'orario; «Dopo gli altri» parte quando il resto è finito
+            let n = self.queue_files(files.clone(), queue, own, when == When::Now);
+            if n == 0 {
                 // niente di valido: le righe restano nel campo per correggerle
                 leftover = files.join("\n");
             }
@@ -1127,7 +1125,50 @@ impl App {
             );
         } else {
             super::table::table(ui, |ui| {
-                self.rows(ui, snap, tors, |c| filter.accepts(c));
+                if filter == Filter::All {
+                    // un gruppo per stato, ognuno si apre e si chiude
+                    let groups = [
+                        (Class::Active, tr!("Sta scaricando", "Downloading"), active),
+                        (Class::Queued, tr!("In coda", "Queued"), queued),
+                        (Class::Done, tr!("Finiti", "Finished"), done),
+                        (Class::Failed, tr!("Con errori", "With errors"), failed),
+                    ];
+                    for (i, (cls, title, n)) in groups.into_iter().enumerate() {
+                        if n == 0 {
+                            continue;
+                        }
+                        let open = !self.home.collapsed[i];
+                        let label = format!("{} {title} · {n}", if open { "−" } else { "+" });
+                        let r = ui.add_sized(
+                            [ui.available_width(), 34.0],
+                            egui::Button::new(RichText::new(label).strong().size(15.0))
+                                .frame(false)
+                                .fill(egui::Color32::TRANSPARENT),
+                        );
+                        r.widget_info(|| {
+                            egui::WidgetInfo::labeled(
+                                egui::Role::Button,
+                                true,
+                                format!(
+                                    "{title}, {n}, {}",
+                                    if open {
+                                        tr!("aperto", "expanded")
+                                    } else {
+                                        tr!("chiuso", "collapsed")
+                                    }
+                                ),
+                            )
+                        });
+                        if r.clicked() {
+                            self.home.collapsed[i] = open;
+                        }
+                        if open {
+                            self.rows(ui, snap, tors, |c| c == cls);
+                        }
+                    }
+                } else {
+                    self.rows(ui, snap, tors, |c| filter.accepts(c));
+                }
             });
         }
     }

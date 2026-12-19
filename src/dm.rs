@@ -12,7 +12,7 @@
 use crate::tr;
 use anyhow::{anyhow, bail, Result};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -21,6 +21,8 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
+/// Massimo di download contemporanei per coda.
+pub const MAX_PARALLEL: u8 = 8;
 pub const MAX_CONNECTIONS: u8 = 16;
 /// Un blocco non è mai più piccolo di così (a meno che il file lo sia).
 const MIN_CHUNK: u64 = 512 * 1024;
@@ -264,7 +266,8 @@ struct Inner {
     queues: Vec<Queue>,
     next_id: u64,
     runs: HashMap<u64, Arc<Run>>,
-    workers: HashSet<u64>,
+    /// quanti download ogni coda sta eseguendo insieme
+    workers: HashMap<u64, u8>,
     dirty: bool,
 }
 
@@ -274,6 +277,8 @@ struct Shared {
     path: Option<PathBuf>,
     repaint: Box<dyn Fn() + Send + Sync>,
     quit: AtomicBool,
+    /// download contemporanei per coda (1 = uno alla volta)
+    parallel: AtomicU8,
 }
 
 impl Shared {
@@ -342,13 +347,14 @@ impl Manager {
                 queues: saved.queues,
                 next_id: saved.next_id.max(max_id + 1),
                 runs: HashMap::new(),
-                workers: HashSet::new(),
+                workers: HashMap::new(),
                 dirty: false,
             }),
             limiter: Limiter::new(),
             path,
             repaint: Box::new(repaint),
             quit: AtomicBool::new(false),
+            parallel: AtomicU8::new(1),
         });
         let m = Manager(sh);
         m.spawn_scheduler();
@@ -581,18 +587,43 @@ impl Manager {
         self.0.save_locked(&mut st);
     }
 
-    /// Avvia la coda: scarica in sequenza i suoi download in attesa.
+    /// Quanti download di una coda possono andare insieme (da 1 a 8).
+    pub fn set_parallel(&self, n: u8) {
+        self.0
+            .parallel
+            .store(n.clamp(1, MAX_PARALLEL), Ordering::Relaxed);
+    }
+
+    /// Avvia la coda: scarica i suoi download in attesa, tanti insieme quanti ne ammette l'impostazione.
     pub fn start_queue(&self, id: u64) {
+        let n = self.0.parallel.load(Ordering::Relaxed);
+        self.start_queue_n(id, n);
+    }
+
+    /// Come `start_queue`, ma con un numero di download insieme scelto adesso
+    /// (serve per «inizia subito tutti» o «solo il primo»).
+    pub fn start_queue_n(&self, id: u64, n: u8) {
         let mut st = self.0.lock();
+        let waiting = st
+            .items
+            .iter()
+            .filter(|i| i.queue == id && i.state == State::Queued)
+            .count();
         let Some(q) = st.queues.iter_mut().find(|q| q.id == id) else {
             return;
         };
         q.running = true;
-        if st.workers.insert(id) {
+        let want = (n.clamp(1, MAX_PARALLEL) as usize).min(waiting.max(1));
+        let have = st.workers.get(&id).copied().unwrap_or(0) as usize;
+        let spawn = want.saturating_sub(have);
+        if spawn > 0 {
+            st.workers.insert(id, (have + spawn) as u8);
+        }
+        drop(st);
+        for _ in 0..spawn {
             let sh = self.0.clone();
             thread::spawn(move || queue_worker(sh, id));
         }
-        drop(st);
         (self.0.repaint)();
     }
 
@@ -726,10 +757,19 @@ fn queue_worker(sh: Arc<Shared>, qid: u64) {
                 None
             };
             if next.is_none() {
-                if let Some(q) = st.queues.iter_mut().find(|q| q.id == qid) {
-                    q.running = false;
+                let left = match st.workers.get_mut(&qid) {
+                    Some(c) => {
+                        *c = c.saturating_sub(1);
+                        *c
+                    }
+                    None => 0,
+                };
+                if left == 0 {
+                    st.workers.remove(&qid);
+                    if let Some(q) = st.queues.iter_mut().find(|q| q.id == qid) {
+                        q.running = false;
+                    }
                 }
-                st.workers.remove(&qid);
                 sh.save_locked(&mut st);
             }
             next

@@ -14,6 +14,19 @@ pub(super) struct Entry {
 /// Dalla più recente alla più vecchia. Ad ogni versione si aggiunge qui la sua voce.
 pub(super) const ENTRIES: &[Entry] = &[
     Entry {
+        version: "0.26.0",
+        it: &[
+            "Più file insieme: nelle impostazioni scegli quanti file scaricare contemporaneamente (da 1 a 8).",
+            "Quando aggiungi più file ti chiede se iniziare subito tutti insieme oppure solo il primo e mettere gli altri in coda. Puoi ricordare la scelta o cambiarla nelle impostazioni.",
+            "L'elenco è diviso in gruppi: Sta scaricando, In coda, Finiti, Con errori. Ogni gruppo si apre e si chiude.",
+        ],
+        en: &[
+            "Several files together: in the settings you choose how many files download at the same time (1 to 8).",
+            "When you add several files it asks whether to start them all together or only the first one and queue the rest. You can remember the choice or change it in the settings.",
+            "The list is split into groups: Downloading, Queued, Finished, With errors. Each group opens and closes.",
+        ],
+    },
+    Entry {
         version: "0.25.0",
         it: &[
             "La cronologia dei video e della musica ora resta anche dopo aver chiuso Dropall.",
@@ -312,18 +325,18 @@ mod tests {
 
     #[test]
     fn first_time_shows_the_latest_few_and_never_more_than_the_cap() {
-        let l = entries_since(ENTRIES, "", "0.25.0");
+        let l = entries_since(ENTRIES, "", "0.26.0");
         assert_eq!(l.len(), MAX_ENTRIES.min(ENTRIES.len()));
-        assert_eq!(l[0].version, "0.25.0");
+        assert_eq!(l[0].version, "0.26.0");
     }
 
     #[test]
     fn due_only_after_an_update_for_people_who_accepted_the_terms() {
         assert!(due("0.13.0", "0.14.0", true));
-        assert!(!due("0.25.0", "0.25.0", true));
+        assert!(!due("0.26.0", "0.26.0", true));
         assert!(!due("0.13.0", "0.14.0", false));
         // una versione senza voci (per esempio una correzione) non apre nulla
-        assert!(!due("0.25.0", "0.25.1", true));
+        assert!(!due("0.26.0", "0.26.1", true));
     }
 
     #[test]

@@ -693,3 +693,33 @@ fn segments_cover_the_file_exactly() {
     // un file da 2 MiB con 4 connessioni si divide in 4 blocchi
     assert_eq!(plan_segments(2 * 1024 * 1024, 4).len(), 4);
 }
+
+#[test]
+fn several_files_download_together_when_asked() {
+    let data = body(900 * 1024);
+    let srv = serve(Cfg {
+        body: data.clone(),
+        ranges: true,
+        per_conn_bps: 600 * 1024,
+        disposition: None,
+    });
+    let dir = temp_dir("together");
+    let m = manager();
+    let q = queue_id(&m);
+    let urls = ["a", "b", "c"]
+        .iter()
+        .map(|n| format!("{}/{n}.bin", srv.base))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_eq!(m.add(&urls, &dir, q, 1), 3);
+    m.start_queue_n(q, 3);
+    wait_for(&m, "tutti i file", 60, all_done);
+    // con una sola connessione per file, tre connessioni insieme = tre file insieme
+    assert!(
+        srv.max_active.load(Ordering::SeqCst) >= 3,
+        "contemporanei: {}",
+        srv.max_active.load(Ordering::SeqCst)
+    );
+    wait_for(&m, "coda ferma", 10, |s| !s.queues[0].running);
+    let _ = fs::remove_dir_all(&dir);
+}
