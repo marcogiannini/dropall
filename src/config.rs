@@ -26,7 +26,10 @@ pub struct Config {
     pub embed_meta: bool,
     /// "" = nessuno, altrimenti "chrome", "firefox", ...
     pub cookies_browser: String,
-    pub auto_update_app: bool,
+    /// aggiornamenti di Dropall: "ask" avvisa e decide l'utente, "auto" installa da solo, "off" non controlla
+    pub update_mode: String,
+    /// versione che l'utente ha scelto di non installare
+    pub skipped_version: String,
     /// ingrandimento dell'interfaccia (1.0 = normale)
     pub ui_scale: f32,
     /// download manager: cartella di destinazione
@@ -141,7 +144,8 @@ impl Default for Config {
             playlist: false,
             embed_meta: true,
             cookies_browser: String::new(),
-            auto_update_app: true,
+            update_mode: "ask".into(),
+            skipped_version: String::new(),
             ui_scale: 1.0,
         }
     }

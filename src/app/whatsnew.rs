@@ -14,6 +14,17 @@ pub(super) struct Entry {
 /// Dalla più recente alla più vecchia. Ad ogni versione si aggiunge qui la sua voce.
 pub(super) const ENTRIES: &[Entry] = &[
     Entry {
+        version: "0.26.1",
+        it: &[
+            "Aggiornamenti di Dropall: ora il programma ti avvisa quando c'è una nuova versione e decidi tu se installarla («Aggiorna ora», «Più tardi» o «Salta questa versione»). L'installazione automatica resta disponibile nelle impostazioni.",
+            "Il controllo si ripete da solo ogni 6 ore e si può spegnere del tutto.",
+        ],
+        en: &[
+            "Dropall updates: the app now tells you when a new version is out and you decide whether to install it (“Update now”, “Later” or “Skip this version”). Automatic installation is still available in the settings.",
+            "The check repeats on its own every 6 hours and can be turned off completely.",
+        ],
+    },
+    Entry {
         version: "0.26.0",
         it: &[
             "Più file insieme: nelle impostazioni scegli quanti file scaricare contemporaneamente (da 1 a 8).",
@@ -325,18 +336,18 @@ mod tests {
 
     #[test]
     fn first_time_shows_the_latest_few_and_never_more_than_the_cap() {
-        let l = entries_since(ENTRIES, "", "0.26.0");
+        let l = entries_since(ENTRIES, "", "0.26.1");
         assert_eq!(l.len(), MAX_ENTRIES.min(ENTRIES.len()));
-        assert_eq!(l[0].version, "0.26.0");
+        assert_eq!(l[0].version, "0.26.1");
     }
 
     #[test]
     fn due_only_after_an_update_for_people_who_accepted_the_terms() {
         assert!(due("0.13.0", "0.14.0", true));
-        assert!(!due("0.26.0", "0.26.0", true));
+        assert!(!due("0.26.1", "0.26.1", true));
         assert!(!due("0.13.0", "0.14.0", false));
         // una versione senza voci (per esempio una correzione) non apre nulla
-        assert!(!due("0.26.0", "0.26.1", true));
+        assert!(!due("0.26.1", "0.26.2", true));
     }
 
     #[test]

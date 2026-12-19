@@ -265,6 +265,11 @@ pub struct App {
     /// ultimo esito del controllo aggiornamenti, sempre visibile in fondo alla finestra
     update_status: String,
     update_checking: bool,
+    /// il controllo l'ha chiesto l'utente (mostra anche una versione saltata)
+    update_manual: bool,
+    /// «Più tardi»: l'avviso diventa un piccolo pulsante
+    update_dismissed: bool,
+    last_update_check: Option<std::time::Instant>,
     /// false dopo un riavvio per aggiornamento: niente nuovo aggiornamento automatico
     auto_install: bool,
     /// l'aggiornamento in corso è partito da solo (non da un clic): a fine lavoro si riavvia
@@ -354,6 +359,9 @@ impl App {
             update: UpdateUi::None,
             update_status: String::new(),
             update_checking: false,
+            update_manual: false,
+            update_dismissed: false,
+            last_update_check: None,
             auto_install: !std::env::args().any(|a| a == selfupdate::AFTER_UPDATE_ARG),
             update_auto: false,
             logo,
@@ -381,7 +389,9 @@ impl App {
         // la lista di blocco dei torrent si aggiorna a ogni avvio, come gli strumenti
         app.start_blocklist(&cc.egui_ctx);
         // il controllo degli aggiornamenti parte subito, senza aspettare yt-dlp e ffmpeg
-        app.start_update_check(&cc.egui_ctx);
+        if app.cfg.update_mode != "off" {
+            app.start_update_check(&cc.egui_ctx);
+        }
         app
     }
 
@@ -491,6 +501,7 @@ impl App {
 
     /// Cerca una nuova versione di Dropall su GitHub (in un thread a parte).
     fn start_update_check(&mut self, ctx: &egui::Context) {
+        self.last_update_check = Some(std::time::Instant::now());
         self.update_checking = true;
         self.update_status = tr!("Controllo aggiornamenti…", "Checking for updates…").into();
         let send = self.sender(ctx);
@@ -620,7 +631,11 @@ impl App {
                     Ok(Check::UpToDate) => tr!(format!("Dropall {} è aggiornato", selfupdate::CURRENT), format!("Dropall {} is up to date", selfupdate::CURRENT)),
                     Ok(Check::Newer(rel)) => {
                         let msg = tr!(format!("Disponibile la versione {}", rel.version), format!("Version {} is available", rel.version));
-                        if self.cfg.auto_update_app
+                        let skipped = self.cfg.skipped_version == rel.version && !self.update_manual;
+                        self.update_dismissed = false;
+                        if skipped {
+                            // l'utente ha già detto di non volerla
+                        } else if self.cfg.update_mode == "auto"
                             && self.auto_install
                             && selfupdate::supported()
                             && rel.asset_url.is_some()
@@ -1035,8 +1050,25 @@ impl App {
     fn update_banner(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let mut start: Option<Release> = None;
         let mut restart = false;
+        let mut later = false;
+        let mut skip = false;
+        let mut reopen = false;
         match &self.update {
             UpdateUi::None => return,
+            UpdateUi::Available(rel) if self.update_dismissed => {
+                if ui
+                    .button(
+                        RichText::new(tr!(
+                            format!("Nuova versione {}", rel.version),
+                            format!("New version {}", rel.version)
+                        ))
+                        .color(ACCENT_TEXT),
+                    )
+                    .clicked()
+                {
+                    reopen = true;
+                }
+            }
             UpdateUi::Available(rel) => {
                 card(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
@@ -1057,6 +1089,15 @@ impl App {
                                 tr!("Scarica dal sito", "Download from the website"),
                                 &rel.page_url,
                             );
+                        }
+                        if ui.button(tr!("Più tardi", "Later")).clicked() {
+                            later = true;
+                        }
+                        if ui
+                            .button(tr!("Salta questa versione", "Skip this version"))
+                            .clicked()
+                        {
+                            skip = true;
                         }
                     });
                     if rel.asset_url.is_none() {
@@ -1118,6 +1159,19 @@ impl App {
                     );
                 });
             }
+        }
+        if later {
+            self.update_dismissed = true;
+        }
+        if reopen {
+            self.update_dismissed = false;
+        }
+        if skip {
+            if let UpdateUi::Available(rel) = &self.update {
+                self.cfg.skipped_version = rel.version.clone();
+                self.cfg.save();
+            }
+            self.update = UpdateUi::None;
         }
         if let Some(r) = start {
             self.start_update(ctx, r, false);
@@ -1326,13 +1380,18 @@ impl App {
                         .color(ui.visuals().weak_text_color()),
                 );
             });
-            ui.checkbox(
-                &mut self.cfg.auto_update_app,
-                tr!(
-                    "Installa automaticamente gli aggiornamenti di Dropall",
-                    "Install Dropall updates automatically"
-                ),
-            );
+            egui::ComboBox::from_label(tr!("Aggiornamenti di Dropall", "Dropall updates"))
+                .selected_text(update_mode_label(&self.cfg.update_mode))
+                .show_ui(ui, |ui| {
+                    for m in ["ask", "auto", "off"] {
+                        if ui
+                            .selectable_label(self.cfg.update_mode == m, update_mode_label(m))
+                            .clicked()
+                        {
+                            self.cfg.update_mode = m.to_string();
+                        }
+                    }
+                });
             ui.horizontal(|ui| {
                 let can_check =
                     !self.update_checking && !matches!(self.update, UpdateUi::Working(_));
@@ -1347,6 +1406,8 @@ impl App {
                     .clicked()
                 {
                     self.auto_install = true;
+                    self.update_manual = true;
+                    self.cfg.skipped_version.clear();
                     self.start_update_check(ctx);
                 }
                 if ui
@@ -1836,5 +1897,16 @@ impl App {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
         }
+    }
+}
+
+fn update_mode_label(m: &str) -> &'static str {
+    match m {
+        "auto" => tr!("Installa da solo", "Install automatically"),
+        "off" => tr!("Non controllare", "Do not check"),
+        _ => tr!(
+            "Avvisami e decido io (consigliato)",
+            "Notify me and I decide (recommended)"
+        ),
     }
 }

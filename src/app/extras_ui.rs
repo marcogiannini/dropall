@@ -506,6 +506,22 @@ impl App {
         )
     }
 
+    /// Ricontrolla le nuove versioni ogni 6 ore (se i controlli sono attivi).
+    fn update_tick(&mut self, ctx: &egui::Context) {
+        if self.cfg.update_mode == "off" || self.update_checking {
+            return;
+        }
+        let due = self
+            .last_update_check
+            .map(|t| t.elapsed().as_secs() >= 6 * 3600)
+            .unwrap_or(false);
+        if due && !matches!(self.update, super::UpdateUi::Working(_)) {
+            self.update_manual = false;
+            self.start_update_check(ctx);
+        }
+        ctx.request_repaint_after(Duration::from_secs(600));
+    }
+
     fn speed_tick(&mut self) {
         self.dm.set_parallel(self.cfg.dm_parallel);
         let eff = self.effective_limit();
@@ -1099,6 +1115,7 @@ impl App {
         self.preview_window(ctx);
         self.clip_tick(ctx);
         self.speed_tick();
+        self.update_tick(ctx);
         self.retry_tick();
         self.access_tick(ctx);
         self.after_all_tick(ctx);
