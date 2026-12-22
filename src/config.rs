@@ -38,6 +38,8 @@ pub struct Config {
     pub dm_connections: u8,
     /// quanti file scaricare insieme (per coda)
     pub dm_parallel: u8,
+    /// per i torrent nuovi chiede quali file scaricare
+    pub torrent_choose_files: bool,
     /// con più file: "ask" chiede, "all" li avvia tutti, "first" avvia solo il primo, "limit" usa il numero delle impostazioni
     pub multi_choice: String,
     /// limite di velocità in KB/s per tutti i download (0 = nessun limite)
@@ -134,6 +136,7 @@ impl Default for Config {
             reduce_motion: false,
             dm_connections: 8,
             dm_parallel: 3,
+            torrent_choose_files: true,
             multi_choice: "ask".into(),
             speed_limit_kbps: 0,
             out_dir,

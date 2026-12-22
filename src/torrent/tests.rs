@@ -201,3 +201,43 @@ fn hub_adds_torrent_from_url_file_and_magnet() {
     assert!(names.iter().any(|n| n == "M"), "{names:?}");
     hub.shutdown();
 }
+
+#[test]
+fn files_can_be_chosen_before_downloading() {
+    let dir = tmp("choose");
+    let content = dir.join("pack");
+    std::fs::create_dir_all(&content).unwrap();
+    std::fs::write(content.join("a.bin"), vec![1u8; 300_000]).unwrap();
+    std::fs::write(content.join("b.bin"), vec![2u8; 200_000]).unwrap();
+    let torrent = dir.join("pack.torrent");
+    make_torrent(&content, &torrent).unwrap();
+    let save = dir.join("dl");
+    std::fs::create_dir_all(&save).unwrap();
+    let s = Session::new(&dir.join("state"), 46110, true).unwrap();
+    s.set_ask_files(true);
+    let hash = s.add_file(&torrent, &save).unwrap();
+    let snap = s.snapshot();
+    assert!(snap[0].needs_choice, "niente è scelto: {:?}", snap[0]);
+    let files = s.files(&hash).expect("elenco dei file");
+    let real: Vec<_> = files.iter().filter(|f| !f.pad).collect();
+    assert_eq!(real.len(), 2);
+    assert!(files.iter().all(|f| !f.wanted));
+    assert_eq!(real.iter().map(|f| f.size).sum::<u64>(), 500_000);
+    // si sceglie solo il primo file in ordine alfabetico
+    let a = files
+        .iter()
+        .position(|f| f.path.ends_with("a.bin"))
+        .unwrap();
+    let mut pick = vec![false; files.len()];
+    pick[a] = true;
+    assert!(s.set_files(&hash, &pick));
+    // libtorrent applica le priorità sul proprio thread: si aspetta un attimo
+    let start = Instant::now();
+    let mut snap = s.snapshot();
+    while snap[0].needs_choice && start.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(50));
+        snap = s.snapshot();
+    }
+    assert!(!snap[0].needs_choice, "{:?}", snap[0]);
+    assert_eq!(snap[0].total, 300_000);
+}

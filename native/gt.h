@@ -45,6 +45,23 @@ int gt_add_magnet(gt_session *s, const char *uri, const char *save_dir,
 int gt_add_file(gt_session *s, const char *path, const char *save_dir,
                 char *hash_out, char *err, int err_len);
 
+/* One file of a torrent (needs metadata). */
+typedef struct gt_file {
+    char path[512];
+    int64_t size;
+    int64_t done;
+    int32_t wanted;
+    int32_t pad; /* alignment padding file: not shown to the user */
+} gt_file;
+
+/* When on, new torrents start with every file skipped (so nothing is downloaded until
+ * gt_set_files is called). */
+void gt_set_ask_files(gt_session *s, int ask);
+/* Fills up to max entries; returns the number of files, or -1 without metadata. */
+int gt_files(gt_session *s, const char *hash, gt_file *out, int max);
+/* wanted[i] != 0 downloads file i, 0 skips it; then starts the torrent. Returns 0 on success. */
+int gt_set_files(gt_session *s, const char *hash, const uint8_t *wanted, int n);
+
 void gt_remove(gt_session *s, const char *hash, int delete_files);
 void gt_pause(gt_session *s, const char *hash);
 void gt_resume(gt_session *s, const char *hash);

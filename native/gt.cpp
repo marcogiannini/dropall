@@ -38,6 +38,7 @@ struct gt_session {
     std::string state_dir;
     std::mutex m;
     bool seed_after = false;
+    bool ask_files = false;
     int port = 6881;
     explicit gt_session(lt::settings_pack p) : ses(std::move(p)) {}
 };
@@ -96,6 +97,7 @@ static void pump(gt_session *s) {
 static int add_params(gt_session *s, lt::add_torrent_params p, const char *save_dir,
                       char *hash_out, char *err, int err_len) {
     p.save_path = save_dir;
+    if (s->ask_files) p.flags |= lt::torrent_flags::default_dont_download;
     lt::error_code ec;
     lt::torrent_handle h = s->ses.add_torrent(std::move(p), ec);
     if (ec) {
@@ -177,6 +179,52 @@ int gt_add_file(gt_session *s, const char *path, const char *save_dir, char *has
     lt::add_torrent_params p;
     p.ti = ti;
     return add_params(s, std::move(p), save_dir, hash_out, err, err_len);
+}
+
+void gt_set_ask_files(gt_session *s, int ask) {
+    std::lock_guard<std::mutex> g(s->m);
+    s->ask_files = ask != 0;
+}
+
+int gt_files(gt_session *s, const char *hash, gt_file *out, int max) {
+    std::lock_guard<std::mutex> g(s->m);
+    auto h = find(s, hash);
+    if (!h.is_valid()) return -1;
+    auto ti = h.torrent_file();
+    if (!ti) return -1;
+    lt::file_storage const &fs = ti->files();
+    int n = fs.num_files();
+    std::vector<std::int64_t> prog;
+    h.file_progress(prog);
+    auto pr = h.get_file_priorities();
+    for (int i = 0; i < n && i < max; i++) {
+        lt::file_index_t fi{i};
+        gt_file &o = out[i];
+        std::memset(&o, 0, sizeof(o));
+        copy_str(o.path, sizeof(o.path), fs.file_path(fi));
+        o.pad = fs.pad_file_at(fi) ? 1 : 0;
+        o.size = fs.file_size(fi);
+        o.done = (size_t)i < prog.size() ? prog[(size_t)i] : 0;
+        o.wanted = (size_t)i < pr.size() ? (pr[(size_t)i] != lt::dont_download ? 1 : 0) : 1;
+    }
+    return n;
+}
+
+int gt_set_files(gt_session *s, const char *hash, const uint8_t *wanted, int n) {
+    std::lock_guard<std::mutex> g(s->m);
+    auto h = find(s, hash);
+    if (!h.is_valid()) return -1;
+    auto ti = h.torrent_file();
+    if (!ti || ti->num_files() != n) return -1;
+    std::vector<lt::download_priority_t> v((size_t)n, lt::dont_download);
+    for (int i = 0; i < n; i++)
+        if (wanted[i]) v[(size_t)i] = lt::default_priority;
+    h.prioritize_files(v);
+    /* a torrent with nothing wanted counts as finished and may have been paused */
+    h.set_flags(lt::torrent_flags::auto_managed);
+    h.resume();
+    h.save_resume_data(lt::torrent_handle::save_info_dict);
+    return 0;
 }
 
 void gt_remove(gt_session *s, const char *hash, int delete_files) {

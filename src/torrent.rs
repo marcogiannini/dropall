@@ -75,6 +75,8 @@ pub struct TorrentItem {
     pub down_rate: u64,
     pub up_rate: u64,
     pub uploaded: u64,
+    /// ha il metadata ma nessun file scelto: aspetta che l'utente scelga
+    pub needs_choice: bool,
 }
 
 impl TorrentItem {
@@ -116,6 +118,26 @@ pub struct GtInfo {
     uploaded: i64,
 }
 
+#[repr(C)]
+pub struct GtFile {
+    path: [c_char; 512],
+    size: i64,
+    done: i64,
+    wanted: i32,
+    pad: i32,
+}
+
+/// Un file dentro un torrent.
+#[derive(Debug, Clone)]
+pub struct TFile {
+    pub path: String,
+    pub size: u64,
+    pub done: u64,
+    pub wanted: bool,
+    /// file di riempimento aggiunto da libtorrent: non si mostra
+    pub pad: bool,
+}
+
 #[allow(non_camel_case_types)]
 mod sys {
     use super::*;
@@ -147,6 +169,19 @@ mod sys {
                 hash: *mut c_char,
                 err: *mut c_char,
                 err_len: c_int,
+            ) -> c_int;
+            pub fn gt_set_ask_files(s: *mut gt_session, ask: c_int);
+            pub fn gt_files(
+                s: *mut gt_session,
+                hash: *const c_char,
+                out: *mut GtFile,
+                max: c_int,
+            ) -> c_int;
+            pub fn gt_set_files(
+                s: *mut gt_session,
+                hash: *const c_char,
+                wanted: *const u8,
+                n: c_int,
             ) -> c_int;
             pub fn gt_remove(s: *mut gt_session, hash: *const c_char, delete_files: c_int);
             pub fn gt_pause(s: *mut gt_session, hash: *const c_char);
@@ -205,6 +240,23 @@ mod sys {
             _: *const c_char,
             _: *mut c_char,
             _: *mut c_char,
+            _: c_int,
+        ) -> c_int {
+            -1
+        }
+        pub unsafe fn gt_set_ask_files(_: *mut gt_session, _: c_int) {}
+        pub unsafe fn gt_files(
+            _: *mut gt_session,
+            _: *const c_char,
+            _: *mut GtFile,
+            _: c_int,
+        ) -> c_int {
+            -1
+        }
+        pub unsafe fn gt_set_files(
+            _: *mut gt_session,
+            _: *const c_char,
+            _: *const u8,
             _: c_int,
         ) -> c_int {
             -1
@@ -400,6 +452,44 @@ impl Session {
         };
         rc == 0
     }
+    pub fn set_ask_files(&self, on: bool) {
+        // SAFETY: plain value.
+        unsafe { gt_set_ask_files(self.ptr(), on as c_int) }
+    }
+
+    /// I file del torrent (serve il metadata); `None` se non c'è ancora.
+    pub fn files(&self, hash: &str) -> Option<Vec<TFile>> {
+        let h = cstr(hash).ok()?;
+        const MAX: usize = 4096;
+        let mut buf: Vec<GtFile> = Vec::with_capacity(MAX);
+        // SAFETY: lo shim riempie le prime `n` voci, n <= MAX.
+        let n = unsafe { gt_files(self.ptr(), h.as_ptr(), buf.as_mut_ptr(), MAX as c_int) };
+        if n < 0 {
+            return None;
+        }
+        let n = (n as usize).min(MAX);
+        unsafe { buf.set_len(n) };
+        Some(
+            buf.iter()
+                .map(|f| TFile {
+                    path: from_buf(&f.path),
+                    size: f.size.max(0) as u64,
+                    done: f.done.max(0) as u64,
+                    wanted: f.wanted != 0,
+                    pad: f.pad != 0,
+                })
+                .collect(),
+        )
+    }
+
+    /// Scarica solo i file con `true` e avvia il torrent.
+    pub fn set_files(&self, hash: &str, wanted: &[bool]) -> bool {
+        let Ok(h) = cstr(hash) else { return false };
+        let v: Vec<u8> = wanted.iter().map(|&w| w as u8).collect();
+        // SAFETY: `v` ha esattamente `wanted.len()` byte.
+        unsafe { gt_set_files(self.ptr(), h.as_ptr(), v.as_ptr(), v.len() as c_int) == 0 }
+    }
+
     pub fn set_seed_after(&self, on: bool) {
         // SAFETY: plain value.
         unsafe { gt_set_seed_after(self.ptr(), on as c_int) }
@@ -439,6 +529,7 @@ impl Session {
                 down_rate: i.down_rate.max(0) as u64,
                 up_rate: i.up_rate.max(0) as u64,
                 uploaded: i.uploaded.max(0) as u64,
+                needs_choice: i.has_metadata != 0 && i.total_wanted == 0,
             })
             .collect()
     }
@@ -461,6 +552,7 @@ pub struct Hub {
     notes: Arc<Mutex<Vec<String>>>,
     repaint: Arc<dyn Fn() + Send + Sync>,
     seed_after: Mutex<bool>,
+    ask_files: Mutex<bool>,
     limits: Mutex<(u32, u32)>,
     blocklist: Mutex<Option<Arc<crate::blocklist::Ranges>>>,
 }
@@ -473,6 +565,7 @@ impl Hub {
             notes: Arc::new(Mutex::new(Vec::new())),
             repaint: Arc::new(repaint),
             seed_after: Mutex::new(false),
+            ask_files: Mutex::new(false),
             limits: Mutex::new((0, 0)),
             blocklist: Mutex::new(None),
         });
@@ -506,6 +599,7 @@ impl Hub {
         }
         let s = Arc::new(Session::new(&self.state_dir, 0, false)?);
         s.set_seed_after(*self.seed_after.lock().unwrap());
+        s.set_ask_files(*self.ask_files.lock().unwrap());
         let (d, u) = *self.limits.lock().unwrap();
         s.set_limits(d, u);
         if let Some(b) = self.blocklist.lock().unwrap().as_ref() {
@@ -517,6 +611,26 @@ impl Hub {
 
     pub fn is_running(&self) -> bool {
         self.session.lock().unwrap().is_some()
+    }
+
+    /// Se attivo, i torrent nuovi non scaricano niente finché non si scelgono i file.
+    pub fn set_ask_files(&self, on: bool) {
+        *self.ask_files.lock().unwrap() = on;
+        if let Some(s) = self.session.lock().unwrap().as_ref() {
+            s.set_ask_files(on);
+        }
+    }
+
+    pub fn files(&self, hash: &str) -> Option<Vec<TFile>> {
+        let s = self.session.lock().unwrap().clone()?;
+        s.files(hash)
+    }
+
+    pub fn set_files(&self, hash: &str, wanted: &[bool]) -> bool {
+        match self.session.lock().unwrap().clone() {
+            Some(s) => s.set_files(hash, wanted),
+            None => false,
+        }
     }
 
     pub fn set_seed_after(&self, on: bool) {

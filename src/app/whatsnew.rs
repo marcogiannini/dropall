@@ -14,6 +14,19 @@ pub(super) struct Entry {
 /// Dalla più recente alla più vecchia. Ad ogni versione si aggiunge qui la sua voce.
 pub(super) const ENTRIES: &[Entry] = &[
     Entry {
+        version: "0.27.0",
+        it: &[
+            "Torrent: quando aggiungi un torrent o un magnet, Dropall mostra l'elenco dei file e scegli quali scaricare. Niente parte finché non confermi, e se chiudi la finestra puoi riaprirla dal pulsante «Scegli i file…». Si può disattivare nelle impostazioni.",
+            "Spazio su disco: prima di scaricare un file Dropall controlla che ci sia posto e, se manca, lo dice chiaramente invece di fallire a metà.",
+            "Link già presenti: se incolli un link che è già nell'elenco viene saltato, con un avviso.",
+        ],
+        en: &[
+            "Torrents: when you add a torrent or magnet link, Dropall shows the list of files and you choose which to download. Nothing starts until you confirm, and if you close the window you can reopen it from the “Choose files…” button. It can be turned off in the settings.",
+            "Disk space: before downloading a file Dropall checks there is room and, if not, says so clearly instead of failing halfway.",
+            "Duplicate links: pasting a link that is already in the list skips it, with a notice.",
+        ],
+    },
+    Entry {
         version: "0.26.1",
         it: &[
             "Aggiornamenti di Dropall: ora il programma ti avvisa quando c'è una nuova versione e decidi tu se installarla («Aggiorna ora», «Più tardi» o «Salta questa versione»). L'installazione automatica resta disponibile nelle impostazioni.",
@@ -336,18 +349,18 @@ mod tests {
 
     #[test]
     fn first_time_shows_the_latest_few_and_never_more_than_the_cap() {
-        let l = entries_since(ENTRIES, "", "0.26.1");
+        let l = entries_since(ENTRIES, "", "0.27.0");
         assert_eq!(l.len(), MAX_ENTRIES.min(ENTRIES.len()));
-        assert_eq!(l[0].version, "0.26.1");
+        assert_eq!(l[0].version, "0.27.0");
     }
 
     #[test]
     fn due_only_after_an_update_for_people_who_accepted_the_terms() {
         assert!(due("0.13.0", "0.14.0", true));
-        assert!(!due("0.26.1", "0.26.1", true));
+        assert!(!due("0.27.0", "0.27.0", true));
         assert!(!due("0.13.0", "0.14.0", false));
         // una versione senza voci (per esempio una correzione) non apre nulla
-        assert!(!due("0.26.1", "0.26.2", true));
+        assert!(!due("0.27.0", "0.27.1", true));
     }
 
     #[test]

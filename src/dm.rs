@@ -976,6 +976,28 @@ fn download_item(sh: &Arc<Shared>, mut item: Item, run: &Arc<Run>) -> Result<Out
     let part = part_path(&item);
     let ranged = item.resumable && item.total.is_some();
 
+    // spazio sul disco: si controlla prima di scrivere, con la parte già scaricata in conto
+    if let Some(total) = item.total {
+        let have = fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+        let need = total.saturating_sub(have);
+        if let Ok(free) = fs4::available_space(&item.dir) {
+            if need > free {
+                bail!(tr!(
+                    format!(
+                        "Spazio insufficiente sul disco: servono {}, ne restano {}",
+                        fmt_size(need),
+                        fmt_size(free)
+                    ),
+                    format!(
+                        "Not enough disk space: {} needed, {} left",
+                        fmt_size(need),
+                        fmt_size(free)
+                    )
+                ));
+            }
+        }
+    }
+
     if ranged {
         let total = item.total.unwrap_or(0);
         if item.segs.is_empty() || !part.exists() {

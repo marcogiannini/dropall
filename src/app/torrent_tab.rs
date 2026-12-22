@@ -191,6 +191,7 @@ impl App {
                 None => format!("{pct}%"),
             },
             TState::Paused if known => format!("{}, {pct}%", state_text(it.state)),
+            _ if it.needs_choice => tr!("Scegli i file", "Choose the files").to_string(),
             s => state_text(s).to_string(),
         };
         let mut parts: Vec<String> = Vec::new();
@@ -261,6 +262,12 @@ impl App {
                     self.tor_ui.confirm_delete = Some(it.hash.clone());
                 }
             });
+            if it.needs_choice {
+                if super::table::primary(ui, tr!("Scegli i file…", "Choose files…"), true) {
+                    self.open_torrent_files(&it.hash, &it.name);
+                }
+                return;
+            }
             match it.state {
                 TState::Paused | TState::Error => {
                     let (l, strong) = if it.state == TState::Error {

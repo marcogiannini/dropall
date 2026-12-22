@@ -172,6 +172,10 @@ pub struct ExtraUi {
     countdown: Option<Instant>,
     verify: Option<VerifyUi>,
     multi: Option<MultiAsk>,
+    tfiles: Option<TFilesUi>,
+    /// avviso visibile per qualche secondo
+    notice: Option<(String, Instant)>,
+    tprompted: std::collections::HashSet<String>,
     preview: Option<PreviewUi>,
     /// link trovato negli appunti, in attesa di una risposta
     clip_offer: Option<String>,
@@ -181,6 +185,14 @@ pub struct ExtraUi {
     retries: std::collections::HashMap<u64, (u8, Option<Instant>)>,
     pub(super) applied_limit: Option<u32>,
     pub(super) access_applied: Option<(bool, bool)>,
+}
+
+/// Scelta dei file di un torrent.
+pub struct TFilesUi {
+    hash: String,
+    name: String,
+    files: Vec<crate::torrent::TFile>,
+    sel: Vec<bool>,
 }
 
 /// Più file da avviare adesso: si chiede se partono tutti o solo il primo.
@@ -302,6 +314,31 @@ impl App {
         ctx.request_repaint();
     }
 
+    /// Avviso breve in basso, letto anche dallo screen reader.
+    pub(super) fn notice(&mut self, msg: &str) {
+        self.ex.notice = Some((msg.to_string(), Instant::now()));
+        self.sr_say(msg);
+    }
+
+    fn notice_window(&mut self, ctx: &egui::Context) {
+        let Some((text, at)) = self.ex.notice.clone() else {
+            return;
+        };
+        if at.elapsed().as_secs() >= 7 {
+            self.ex.notice = None;
+            return;
+        }
+        egui::Window::new(tr!("Avviso", "Notice"))
+            .title_bar(false)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_BOTTOM, [0.0, -40.0])
+            .show(ctx, |ui| {
+                ui.label(text);
+            });
+        ctx.request_repaint_after(Duration::from_secs(1));
+    }
+
     fn sr_say(&mut self, msg: &str) {
         self.sr_text = msg.to_string();
         self.sr_flip = !self.sr_flip;
@@ -357,6 +394,125 @@ impl App {
         let _ = std::fs::write(p, text);
     }
 
+    // ------------------------------------------------------------ file di un torrent
+
+    pub(super) fn open_torrent_files(&mut self, hash: &str, name: &str) {
+        if let Some(files) = self.hub.files(hash) {
+            let sel = files.iter().map(|f| !f.pad).collect();
+            self.ex.tfiles = Some(TFilesUi {
+                hash: hash.to_string(),
+                name: name.to_string(),
+                files,
+                sel,
+            });
+        }
+    }
+
+    /// Quando un torrent ha il metadata e aspetta la scelta, apre la finestra (una volta sola).
+    fn torrent_files_tick(&mut self) {
+        if self.ex.tfiles.is_some() {
+            return;
+        }
+        let tors = self.hub.snapshot();
+        for t in tors.iter().filter(|t| t.needs_choice) {
+            if self.ex.tprompted.insert(t.hash.clone()) {
+                let name = if t.name.is_empty() { &t.hash } else { &t.name };
+                self.open_torrent_files(&t.hash.clone(), &name.clone());
+                if self.ex.tfiles.is_some() {
+                    break;
+                }
+            }
+        }
+    }
+
+    fn torrent_files_window(&mut self, ctx: &egui::Context) {
+        let Some(w) = self.ex.tfiles.as_mut() else {
+            return;
+        };
+        let mut open = true;
+        let mut go = false;
+        let mut all = false;
+        let mut cancel = false;
+        let shown: Vec<usize> = (0..w.files.len()).filter(|&i| !w.files[i].pad).collect();
+        let total: u64 = shown
+            .iter()
+            .filter(|&&i| w.sel[i])
+            .map(|&i| w.files[i].size)
+            .sum();
+        let count = shown.iter().filter(|&&i| w.sel[i]).count();
+        egui::Window::new(tr!(
+            "Scegli i file da scaricare",
+            "Choose the files to download"
+        ))
+        .open(&mut open)
+        .collapsible(false)
+        .default_width(560.0)
+        .default_height(420.0)
+        .show(ctx, |ui| {
+            ui.add(egui::Label::new(RichText::new(&w.name).strong()).truncate());
+            ui.horizontal(|ui| {
+                if ui.button(tr!("Seleziona tutto", "Select all")).clicked() {
+                    for &i in &shown {
+                        w.sel[i] = true;
+                    }
+                }
+                if ui.button(tr!("Deseleziona tutto", "Select none")).clicked() {
+                    for &i in &shown {
+                        w.sel[i] = false;
+                    }
+                }
+            });
+            egui::ScrollArea::vertical()
+                .max_height(300.0)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    for &i in &shown {
+                        let f = &w.files[i];
+                        let text = format!("{}   ({})", f.path, dm::fmt_size(f.size));
+                        ui.checkbox(&mut w.sel[i], text);
+                    }
+                });
+            ui.separator();
+            ui.label(tr!(
+                format!("{count} file scelti, {}", dm::fmt_size(total)),
+                format!("{count} files chosen, {}", dm::fmt_size(total))
+            ));
+            ui.horizontal(|ui| {
+                ui.add_enabled_ui(count > 0, |ui| {
+                    if ui
+                        .button(tr!("Scarica la selezione", "Download the selection"))
+                        .clicked()
+                    {
+                        go = true;
+                    }
+                });
+                if ui
+                    .button(tr!("Scarica tutto", "Download everything"))
+                    .clicked()
+                {
+                    all = true;
+                }
+                if ui.button(tr!("Più tardi", "Later")).clicked() {
+                    cancel = true;
+                }
+            });
+        });
+        if all {
+            for &i in &shown {
+                w.sel[i] = true;
+            }
+            go = true;
+        }
+        if go {
+            let hash = w.hash.clone();
+            let sel = w.sel.clone();
+            self.hub.set_files(&hash, &sel);
+            self.ex.tfiles = None;
+        } else if cancel || !open {
+            self.ex.tfiles = None;
+        }
+    }
+
     // ------------------------------------------------------------ più file insieme
 
     /// Aggiunge i file e, se `now`, li avvia. Con più di un file chiede se partono tutti
@@ -376,6 +532,35 @@ impl App {
         if valid == 0 {
             return 0;
         }
+        // link già in elenco (e non falliti): si saltano, con un avviso
+        let known: std::collections::HashSet<String> = self
+            .dm
+            .snapshot()
+            .items
+            .into_iter()
+            .filter(|i| i.state != State::Failed)
+            .map(|i| i.url)
+            .collect();
+        let (lines, dups): (Vec<String>, Vec<String>) = lines.into_iter().partition(|l| {
+            !(l.starts_with("http://") || l.starts_with("https://")) || !known.contains(l.trim())
+        });
+        if !dups.is_empty() {
+            let n = dups.len();
+            self.notice(&tr!(
+                format!("{n} link già presenti nell'elenco: saltati"),
+                format!("{n} links already in the list: skipped")
+            ));
+            if lines
+                .iter()
+                .all(|l| !(l.starts_with("http://") || l.starts_with("https://")))
+            {
+                return valid;
+            }
+        }
+        let valid = lines
+            .iter()
+            .filter(|l| l.starts_with("http://") || l.starts_with("https://"))
+            .count();
         if !now {
             return self.add_file_downloads(&lines, queue, own);
         }
@@ -524,6 +709,7 @@ impl App {
 
     fn speed_tick(&mut self) {
         self.dm.set_parallel(self.cfg.dm_parallel);
+        self.hub.set_ask_files(self.cfg.torrent_choose_files);
         let eff = self.effective_limit();
         if self.ex.applied_limit != Some(eff) {
             self.ex.applied_limit = Some(eff);
@@ -941,6 +1127,13 @@ impl App {
                 }
             });
             ui.checkbox(
+                &mut self.cfg.torrent_choose_files,
+                tr!(
+                    "Nei torrent, chiedimi quali file scaricare",
+                    "For torrents, ask me which files to download"
+                ),
+            );
+            ui.checkbox(
                 &mut self.cfg.retry_auto,
                 tr!(
                     "Riprova da solo i download interrotti per la rete",
@@ -1112,6 +1305,9 @@ impl App {
         self.clear_window(ctx);
         self.verify_window(ctx);
         self.multi_window(ctx);
+        self.notice_window(ctx);
+        self.torrent_files_tick();
+        self.torrent_files_window(ctx);
         self.preview_window(ctx);
         self.clip_tick(ctx);
         self.speed_tick();

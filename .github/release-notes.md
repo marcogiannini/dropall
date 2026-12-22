@@ -9,6 +9,7 @@ Videos, music, files and torrents: paste a link, press a button, and Dropall doe
 </p>
 
 ### What's new
+- **Choose the files in a torrent.** Torrents and magnet links show their file list first and only download what you pick. Dropall also checks free disk space before downloading and skips links that are already in the list.
 - **You decide about updates.** Dropall tells you when a new version is available and you choose: *Update now*, *Later* or *Skip this version*. Automatic installation is now an option in the settings.
 - **Several files at once.** Choose how many files download together, and when you add several the app asks whether to start them all now or only the first and queue the rest. The list is now split into groups (Downloading, Queued, Finished, With errors).
 - **Many small conveniences.** Video and music history survives restarts, interrupted downloads retry on their own, a *Check the file (SHA-256)* tool, file-name styles, a clipboard link offer, a speed limit by time of day, *Preview…* before downloading, export/import of settings, high contrast and reduced animations, and a right-click menu on the list.
