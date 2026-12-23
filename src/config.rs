@@ -67,6 +67,10 @@ pub struct Config {
     pub separate_windows: bool,
     /// piccolo widget con la velocità, sempre in primo piano
     pub speed_widget: bool,
+    /// "custom": barra del titolo disegnata da Dropall nello stile del sistema; "system": quella nativa
+    pub title_bar: String,
+    /// stile della barra: "auto" (rileva il sistema/desktop) o windows, macos, gnome, kde, cinnamon, xfce, cosmic
+    pub title_style: String,
     /// per i torrent nuovi chiede quali file scaricare
     pub torrent_choose_files: bool,
     /// con più file: "ask" chiede, "all" li avvia tutti, "first" avvia solo il primo, "limit" usa il numero delle impostazioni
@@ -176,6 +180,8 @@ impl Default for Config {
             sub_check_on_start: true,
             separate_windows: true,
             speed_widget: false,
+            title_bar: "custom".into(),
+            title_style: "auto".into(),
             torrent_choose_files: true,
             multi_choice: "ask".into(),
             speed_limit_kbps: 0,

@@ -14,6 +14,17 @@ pub(super) struct Entry {
 /// Dalla più recente alla più vecchia. Ad ogni versione si aggiunge qui la sua voce.
 pub(super) const ENTRIES: &[Entry] = &[
     Entry {
+        version: "0.28.1",
+        it: &[
+            "Nuova barra del titolo nello stile del tuo sistema: Windows, macOS e, su Linux, KDE, GNOME, Cinnamon, XFCE e COSMIC. Segue il tema chiaro o scuro del sistema.",
+            "Dalle impostazioni puoi scegliere lo stile della barra o tornare a quella nativa del sistema.",
+        ],
+        en: &[
+            "New title bar in the style of your system: Windows, macOS and, on Linux, KDE, GNOME, Cinnamon, XFCE and COSMIC. It follows the system light or dark theme.",
+            "In the settings you can pick the bar style or go back to the native system one.",
+        ],
+    },
+    Entry {
         version: "0.28.0",
         it: &[
             "Strumenti in finestre separate: Anteprima, file di una pagina web, controllo del file e scelta dei file di un torrent si aprono in finestre di sistema a parte. Si può tornare alle finestre interne dalle impostazioni.",
@@ -368,18 +379,18 @@ mod tests {
 
     #[test]
     fn first_time_shows_the_latest_few_and_never_more_than_the_cap() {
-        let l = entries_since(ENTRIES, "", "0.28.0");
+        let l = entries_since(ENTRIES, "", "0.28.1");
         assert_eq!(l.len(), MAX_ENTRIES.min(ENTRIES.len()));
-        assert_eq!(l[0].version, "0.28.0");
+        assert_eq!(l[0].version, "0.28.1");
     }
 
     #[test]
     fn due_only_after_an_update_for_people_who_accepted_the_terms() {
         assert!(due("0.13.0", "0.14.0", true));
-        assert!(!due("0.28.0", "0.28.0", true));
+        assert!(!due("0.28.1", "0.28.1", true));
         assert!(!due("0.13.0", "0.14.0", false));
         // una versione senza voci (per esempio una correzione) non apre nulla
-        assert!(!due("0.28.0", "0.28.1", true));
+        assert!(!due("0.28.1", "0.28.2", true));
     }
 
     #[test]

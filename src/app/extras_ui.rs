@@ -1610,6 +1610,7 @@ impl App {
                 &mut self.cfg.reduce_motion,
                 tr!("Riduci le animazioni", "Reduce animations"),
             );
+            super::titlebar::settings(ui, &mut self.cfg);
         });
     }
 

@@ -20,6 +20,7 @@ mod home;
 mod legal;
 mod shell;
 mod table;
+mod titlebar;
 mod torrent_tab;
 mod whatsnew;
 
@@ -790,6 +791,7 @@ impl eframe::App for App {
         if self.hub.is_running() {
             ctx.request_repaint_after(std::time::Duration::from_millis(500));
         }
+        self.title_bar(ui);
         egui::Panel::left("nav")
             .exact_size(208.0)
             .resizable(false)

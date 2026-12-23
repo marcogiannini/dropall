@@ -9,6 +9,7 @@ Videos, music, files and torrents: paste a link, press a button, and Dropall doe
 </p>
 
 ### What's new
+- **Title bar in your system's style** for Windows, macOS, KDE, GNOME, Cinnamon, XFCE and COSMIC, following the light or dark theme; switch back to the native bar in the settings.
 - **Tools in their own windows, subscriptions and more.** Preview, file check and the like open in separate windows; a small always-on-top speed window; subscriptions to channels and playlists (only new videos), playlist video choice, subtitles and chapters, folders per channel or site, and arrow keys in the list.
 - **Choose the files in a torrent.** Torrents and magnet links show their file list first and only download what you pick. Dropall also checks free disk space before downloading and skips links that are already in the list.
 - **You decide about updates.** Dropall tells you when a new version is available and you choose: *Update now*, *Later* or *Skip this version*. Automatic installation is now an option in the settings.

@@ -55,6 +55,9 @@ fn main() -> eframe::Result {
         .with_title("Dropall")
         .with_inner_size([1280.0, 800.0])
         .with_min_inner_size([820.0, 560.0]);
+    if config::Config::load().title_bar != "system" {
+        viewport = viewport.with_decorations(false);
+    }
     if let Some(icon) = window_icon() {
         viewport = viewport.with_icon(std::sync::Arc::new(icon));
     }
