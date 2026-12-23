@@ -345,9 +345,19 @@ fn build_args(job: &Job, cfg: &Config, tools: &Toolset) -> Vec<String> {
         // si fa con il modello: yt-dlp trasforma ogni "/" dentro un valore in un carattere
         // innocuo, quindi finirebbe tutto nel nome del file. La sceglie Dropall (vedi
         // `probe_playlist_title`) e la passa a -P.
-        None => crate::extras::name_template(&cfg.name_style).into(),
+        None => format!(
+            "{}{}",
+            crate::extras::folder_prefix(&cfg.folder_by),
+            crate::extras::name_template(&cfg.name_style)
+        ),
     });
 
+    if !cfg.playlist_items.trim().is_empty() {
+        add(&mut a, &["--playlist-items", cfg.playlist_items.trim()]);
+    }
+    if !cfg.archive_file.is_empty() {
+        add(&mut a, &["--download-archive", &cfg.archive_file]);
+    }
     if (cfg.playlist || is_playlist_link(&job.target)) && job.out_name.is_none() {
         add(&mut a, &["--yes-playlist"]);
     } else {
@@ -393,6 +403,26 @@ fn build_args(job: &Job, cfg: &Config, tools: &Toolset) -> Vec<String> {
         };
         add(&mut a, &["-f", "bv*+ba/b", "-S", &format!("{res}{codecs}")]);
         add(&mut a, &["--merge-output-format", &cfg.video_container]);
+        let langs = cfg.subs_langs.replace(' ', "");
+        if !langs.is_empty() {
+            add(
+                &mut a,
+                &[
+                    "--write-subs",
+                    "--write-auto-subs",
+                    "--sub-langs",
+                    &langs,
+                    "--convert-subs",
+                    "srt",
+                ],
+            );
+            if cfg.subs_embed && matches!(cfg.video_container.as_str(), "mp4" | "mkv" | "webm") {
+                add(&mut a, &["--embed-subs"]);
+            }
+        }
+        if cfg.embed_chapters {
+            add(&mut a, &["--embed-chapters"]);
+        }
         if cfg.embed_meta {
             add(&mut a, &["--embed-metadata"]);
             if matches!(cfg.video_container.as_str(), "mp4" | "mkv") {
@@ -1066,5 +1096,36 @@ mod tests {
             "https://www.youtube.com/watch?v=a&list=PL123"
         ));
         assert!(!is_playlist_link("https://youtu.be/abc"));
+    }
+    #[test]
+    fn subtitles_chapters_folders_and_selection() {
+        let cfg = Config {
+            out_dir: "/D".into(),
+            subs_langs: "it, en".into(),
+            folder_by: "channel".into(),
+            playlist_items: "1,3".into(),
+            archive_file: "/tmp/a.txt".into(),
+            ..Config::default()
+        };
+        let a = build_args(
+            &job("https://youtube.com/watch?v=x", None, false),
+            &cfg,
+            &toolset(),
+        );
+        assert!(has_pair(&a, "--sub-langs", "it,en"));
+        assert!(a.contains(&"--embed-subs".to_string()));
+        assert!(a.contains(&"--embed-chapters".to_string()));
+        assert!(has_pair(&a, "--playlist-items", "1,3"));
+        assert!(has_pair(&a, "--download-archive", "/tmp/a.txt"));
+        let o = a.iter().position(|x| x == "-o").unwrap();
+        assert!(a[o + 1].starts_with("%(channel,uploader|Altro)s/"));
+        // senza sottotitoli richiesti non compare nulla
+        let a = build_args(
+            &job("https://youtube.com/watch?v=x", None, false),
+            &Config::default(),
+            &toolset(),
+        );
+        assert!(!a.contains(&"--write-subs".to_string()));
+        assert!(!a.contains(&"--playlist-items".to_string()));
     }
 }

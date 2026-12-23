@@ -9,6 +9,16 @@ pub enum Mode {
     Audio,
 }
 
+/// Un canale o una playlist da controllare: si scaricano solo i video nuovi.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Subscription {
+    pub id: u32,
+    pub url: String,
+    pub name: String,
+    /// ultimo controllo (secondi Unix), 0 = mai
+    pub last_check: i64,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct Config {
@@ -38,6 +48,25 @@ pub struct Config {
     pub dm_connections: u8,
     /// quanti file scaricare insieme (per coda)
     pub dm_parallel: u8,
+    /// lingue dei sottotitoli, separate da virgole (vuoto = nessun sottotitolo)
+    pub subs_langs: String,
+    pub subs_embed: bool,
+    pub embed_chapters: bool,
+    /// sottocartella automatica: "none", "channel" o "site"
+    pub folder_by: String,
+    /// solo per il prossimo invio: i video scelti di una playlist (es. "1,3,5")
+    #[serde(skip)]
+    pub playlist_items: String,
+    /// solo per i controlli delle iscrizioni: file con i video già scaricati
+    #[serde(skip)]
+    pub archive_file: String,
+    pub subscriptions: Vec<Subscription>,
+    pub sub_check_hours: u32,
+    pub sub_check_on_start: bool,
+    /// strumenti (ricerca, anteprima, controllo file…) in finestre di sistema separate
+    pub separate_windows: bool,
+    /// piccolo widget con la velocità, sempre in primo piano
+    pub speed_widget: bool,
     /// per i torrent nuovi chiede quali file scaricare
     pub torrent_choose_files: bool,
     /// con più file: "ask" chiede, "all" li avvia tutti, "first" avvia solo il primo, "limit" usa il numero delle impostazioni
@@ -136,6 +165,17 @@ impl Default for Config {
             reduce_motion: false,
             dm_connections: 8,
             dm_parallel: 3,
+            subs_langs: String::new(),
+            subs_embed: true,
+            embed_chapters: true,
+            folder_by: "none".into(),
+            playlist_items: String::new(),
+            archive_file: String::new(),
+            subscriptions: Vec::new(),
+            sub_check_hours: 12,
+            sub_check_on_start: true,
+            separate_windows: true,
+            speed_widget: false,
             torrent_choose_files: true,
             multi_choice: "ask".into(),
             speed_limit_kbps: 0,

@@ -1,0 +1,41 @@
+# BOZZA di manifest Flatpak: usa l'AppImage già pubblicata come «extra-data».
+# Flathub di solito vuole la compilazione dai sorgenti: vedi docs/PACKAGING.md prima di inviarla.
+app-id: io.github.marcogiannini.Dropall
+runtime: org.freedesktop.Platform
+runtime-version: "24.08"
+sdk: org.freedesktop.Sdk
+command: dropall
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=x11
+  - --socket=wayland
+  - --device=dri
+  - --filesystem=xdg-download
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.kde.StatusNotifierWatcher
+modules:
+  - name: dropall
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 apply_extra /app/bin/apply_extra-placeholder
+      - install -Dm644 io.github.marcogiannini.Dropall.metainfo.xml /app/share/metainfo/io.github.marcogiannini.Dropall.metainfo.xml
+    sources:
+      - type: extra-data
+        filename: dropall.AppImage
+        url: https://github.com/marcogiannini/dropall/releases/download/v@VERSION@/dropall-linux-x86_64.AppImage
+        sha256: @SHA256_LINUX@
+        size: @SIZE_LINUX@
+      - type: file
+        path: io.github.marcogiannini.Dropall.metainfo.xml
+      - type: script
+        dest-filename: apply_extra
+        commands:
+          - chmod +x dropall.AppImage
+          - ./dropall.AppImage --appimage-extract
+          - mv squashfs-root dropall
+          - rm dropall.AppImage
+      - type: script
+        dest-filename: dropall
+        commands:
+          - exec /app/extra/dropall/AppRun "$@"

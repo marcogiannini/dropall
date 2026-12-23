@@ -242,6 +242,8 @@ impl App {
         ui.add_space(8.0);
         self.downloads_card(ui);
         ui.add_space(8.0);
+        self.subscriptions_card(ui, &ctx.clone());
+        ui.add_space(8.0);
         self.network_card(ui);
         ui.add_space(8.0);
         self.access_card(ui);

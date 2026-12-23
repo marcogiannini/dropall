@@ -36,6 +36,9 @@ It runs on **Windows, Linux and macOS**, it is small and lightweight (the Linux 
 - **Keyboard shortcuts and a clearer start.** Ctrl+1…4 switch between the pages and Ctrl+Enter starts the download; when you change page, focus moves to its start, so keyboard and screen reader users know where they are. Under the link box a line always shows where and how the download will go (folder, format, speed limit), with a *Change* button to adjust it right there.
 - **Download in three steps.** Paste the link, choose what you want (just the music, the video or something else), choose the folder, then press one big button. On wide windows a *Downloading* panel shows what is running.
 - **A new download list, “Compass”.** A compact list on the left, and on the right the details of the selected download (status, speed, size) with its buttons.
+- **Tools in their own windows.** Preview, files on a web page, file check and torrent file choice open in separate system windows, like a classic download manager (you can turn this off), and a small always-on-top window shows the speed with a graph.
+- **Subscriptions, subtitles and playlists you choose.** Subscribe to a channel or playlist and Dropall downloads only the new videos; pick which videos of a playlist to download from the preview; add subtitles (inside the video or separate) and chapters; sort files into one folder per channel or per site.
+- **Arrow keys in the list.** Up, Down, Page Up, Page Down, Home and End move through the downloads, and the list scrolls to follow.
 - **Choose the files in a torrent.** Torrents and magnet links show their file list first and only download what you pick. Dropall also checks free disk space before downloading and skips links that are already in the list.
 - **You decide about updates.** Dropall tells you when a new version is available and you choose: *Update now*, *Later* or *Skip this version*. Automatic installation is now an option in the settings.
 - **Several files at once.** Choose how many files download together, and when you add several the app asks whether to start them all now or only the first and queue the rest. The list is now split into groups (Downloading, Queued, Finished, With errors).
@@ -159,6 +162,8 @@ Spotify encrypts its audio (DRM) and yt-dlp cannot download it. Dropall only rea
 | Windows (portable) | `dropall-windows-x86_64.exe` | no installation: double-click and go |
 | Linux | `dropall-linux-x86_64.AppImage` | `chmod +x` and double-click (auto-update only works from the AppImage) |
 | macOS | `Dropall-macos-universal.app.zip` (one app for both Apple Silicon and Intel) | unzip, drag into *Applications*; the first time right-click → Open (the app is not notarized). If macOS calls it "damaged": `xattr -cr /Applications/Dropall.app` |
+
+**Package managers.** Ready-made manifests for winget, Homebrew and Flatpak are in [`packaging/`](packaging/), with the steps to publish them and to sign the code in [`docs/PACKAGING.md`](docs/PACKAGING.md); they are not in the official catalogs yet. A checklist to try Dropall on Windows, macOS and with a screen reader is in [`docs/TEST.md`](docs/TEST.md).
 
 Data and downloaded tools are stored in:
 Windows `%APPDATA%\Dropall\Dropall\data` (the installer puts the program in `%LOCALAPPDATA%\Programs\Dropall`), Linux `~/.local/share/dropall`,

@@ -14,6 +14,25 @@ pub(super) struct Entry {
 /// Dalla più recente alla più vecchia. Ad ogni versione si aggiunge qui la sua voce.
 pub(super) const ENTRIES: &[Entry] = &[
     Entry {
+        version: "0.28.0",
+        it: &[
+            "Strumenti in finestre separate: Anteprima, file di una pagina web, controllo del file e scelta dei file di un torrent si aprono in finestre di sistema a parte. Si può tornare alle finestre interne dalle impostazioni.",
+            "Una finestrella sempre in primo piano mostra la velocità con il grafico (da attivare nelle impostazioni).",
+            "Iscrizioni: aggiungi un canale o una playlist e Dropall scarica solo i video nuovi, all'avvio e ogni tot ore.",
+            "Playlist: dall'anteprima scegli quali video scaricare.",
+            "Sottotitoli (lingue a scelta, dentro il video o a parte), capitoli e cartelle automatiche per canale o per sito.",
+            "Elenco: frecce, Pag su/giù, Inizio e Fine per muoversi con la tastiera.",
+        ],
+        en: &[
+            "Tools in separate windows: Preview, files on a web page, file check and torrent file choice open in their own system windows. You can go back to inner windows in the settings.",
+            "A small always-on-top window shows the speed with a graph (turn it on in the settings).",
+            "Subscriptions: add a channel or playlist and Dropall downloads only the new videos, at startup and every few hours.",
+            "Playlists: choose which videos to download from the preview.",
+            "Subtitles (languages of your choice, inside the video or separate), chapters and automatic folders per channel or site.",
+            "List: arrows, Page Up/Down, Home and End to move with the keyboard.",
+        ],
+    },
+    Entry {
         version: "0.27.0",
         it: &[
             "Torrent: quando aggiungi un torrent o un magnet, Dropall mostra l'elenco dei file e scegli quali scaricare. Niente parte finché non confermi, e se chiudi la finestra puoi riaprirla dal pulsante «Scegli i file…». Si può disattivare nelle impostazioni.",
@@ -349,18 +368,18 @@ mod tests {
 
     #[test]
     fn first_time_shows_the_latest_few_and_never_more_than_the_cap() {
-        let l = entries_since(ENTRIES, "", "0.27.0");
+        let l = entries_since(ENTRIES, "", "0.28.0");
         assert_eq!(l.len(), MAX_ENTRIES.min(ENTRIES.len()));
-        assert_eq!(l[0].version, "0.27.0");
+        assert_eq!(l[0].version, "0.28.0");
     }
 
     #[test]
     fn due_only_after_an_update_for_people_who_accepted_the_terms() {
         assert!(due("0.13.0", "0.14.0", true));
-        assert!(!due("0.27.0", "0.27.0", true));
+        assert!(!due("0.28.0", "0.28.0", true));
         assert!(!due("0.13.0", "0.14.0", false));
         // una versione senza voci (per esempio una correzione) non apre nulla
-        assert!(!due("0.27.0", "0.27.1", true));
+        assert!(!due("0.28.0", "0.28.1", true));
     }
 
     #[test]

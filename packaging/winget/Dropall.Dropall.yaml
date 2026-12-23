@@ -1,0 +1,30 @@
+# Manifest winget (versione singola). I segnaposto tra @ li riempie packaging/update-manifests.sh.
+PackageIdentifier: Dropall.Dropall
+PackageVersion: "@VERSION@"
+PackageLocale: it-IT
+Publisher: Dropall
+PublisherUrl: https://github.com/marcogiannini/dropall
+PackageName: Dropall
+PackageUrl: https://github.com/marcogiannini/dropall
+License: GPL-3.0-or-later
+LicenseUrl: https://github.com/marcogiannini/dropall/blob/main/LICENSE
+ShortDescription: Downloader universale open source (video, musica, file e torrent)
+Description: Dropall scarica video e musica da YouTube e Spotify, file da qualsiasi sito e torrent, con gestione di coda, velocità e aggiornamenti.
+Moniker: dropall
+Tags:
+  - downloader
+  - yt-dlp
+  - torrent
+  - youtube
+InstallerType: inno
+Scope: user
+InstallModes:
+  - interactive
+  - silent
+  - silentWithProgress
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/marcogiannini/dropall/releases/download/v@VERSION@/Dropall-Setup-windows-x86_64.exe
+    InstallerSha256: @SHA256_WIN@
+ManifestType: singleton
+ManifestVersion: 1.6.0

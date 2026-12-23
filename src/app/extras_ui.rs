@@ -173,6 +173,12 @@ pub struct ExtraUi {
     verify: Option<VerifyUi>,
     multi: Option<MultiAsk>,
     tfiles: Option<TFilesUi>,
+    /// velocità totale, un campione al secondo (per il widget)
+    speeds: std::collections::VecDeque<f32>,
+    speed_at: Option<Instant>,
+    sub_new: String,
+    sub_tick_at: Option<Instant>,
+    sub_started: bool,
     /// avviso visibile per qualche secondo
     notice: Option<(String, Instant)>,
     tprompted: std::collections::HashSet<String>,
@@ -225,6 +231,7 @@ enum PreviewState {
 }
 
 pub struct PreviewUi {
+    sel: Vec<bool>,
     url: String,
     state: PreviewState,
 }
@@ -394,6 +401,314 @@ impl App {
         let _ = std::fs::write(p, text);
     }
 
+    // ------------------------------------------------------------ widget velocità
+
+    fn total_speed(&self) -> (f64, usize) {
+        let mut total = 0.0;
+        let mut n = 0;
+        for i in self.dm.snapshot().items {
+            if i.state == State::Downloading {
+                total += i.speed;
+                n += 1;
+            }
+        }
+        for t in self.hub.snapshot() {
+            if t.state == crate::torrent::TState::Downloading {
+                total += t.down_rate as f64;
+                n += 1;
+            }
+        }
+        (total, n)
+    }
+
+    /// Piccola finestra sempre in primo piano con la velocità e il grafico.
+    fn speed_widget(&mut self, ctx: &egui::Context) {
+        if !self.cfg.speed_widget {
+            self.ex.speeds.clear();
+            return;
+        }
+        let (total, n) = self.total_speed();
+        let tick = self
+            .ex
+            .speed_at
+            .map(|t| t.elapsed().as_secs_f32() >= 1.0)
+            .unwrap_or(true);
+        if tick {
+            self.ex.speed_at = Some(Instant::now());
+            self.ex.speeds.push_back(total as f32);
+            while self.ex.speeds.len() > 60 {
+                self.ex.speeds.pop_front();
+            }
+        }
+        ctx.request_repaint_after(Duration::from_secs(1));
+        let limit = self.effective_limit();
+        let speeds: Vec<f32> = self.ex.speeds.iter().copied().collect();
+        let mut close = false;
+        let builder = egui::ViewportBuilder::default()
+            .with_title(tr!("Velocità", "Speed"))
+            .with_inner_size([300.0, 170.0])
+            .with_resizable(false)
+            .with_always_on_top();
+        ctx.show_viewport_immediate(
+            egui::ViewportId::from_hash_of("speed_widget"),
+            builder,
+            |ui, class| {
+                let body = |ui: &mut egui::Ui| {
+                    ui.label(
+                        RichText::new(dm::fmt_speed(total))
+                            .size(26.0)
+                            .strong()
+                            .color(super::ACCENT_TEXT),
+                    );
+                    ui.label(tr!(format!("{n} in corso"), format!("{n} active")));
+                    let (rect, resp) = ui.allocate_exact_size(
+                        egui::vec2(ui.available_width(), 56.0),
+                        egui::Sense::hover(),
+                    );
+                    resp.widget_info(|| {
+                        egui::WidgetInfo::labeled(
+                            egui::Role::Image,
+                            true,
+                            tr!("Grafico della velocità", "Speed graph"),
+                        )
+                    });
+                    let max = speeds.iter().copied().fold(1.0_f32, f32::max);
+                    let step = rect.width() / 59.0;
+                    let pts: Vec<egui::Pos2> = speeds
+                        .iter()
+                        .enumerate()
+                        .map(|(i, v)| {
+                            egui::pos2(
+                                rect.right() - step * (speeds.len() - 1 - i) as f32,
+                                rect.bottom() - rect.height() * (v / max),
+                            )
+                        })
+                        .collect();
+                    if pts.len() > 1 {
+                        ui.painter().add(egui::Shape::line(
+                            pts,
+                            egui::Stroke::new(2.0, super::ACCENT_TEXT),
+                        ));
+                    }
+                    ui.label(if limit > 0 {
+                        tr!(
+                            format!("Limite: {limit} KB/s"),
+                            format!("Limit: {limit} KB/s")
+                        )
+                    } else {
+                        tr!("Limite: nessuno", "Limit: none").to_string()
+                    });
+                };
+                if class == egui::ViewportClass::EmbeddedWindow {
+                    body(ui);
+                } else {
+                    egui::Frame::central_panel(ui.style()).show(ui, body);
+                }
+                if ui.ctx().input(|i| i.viewport().close_requested()) {
+                    close = true;
+                }
+            },
+        );
+        if close {
+            self.cfg.speed_widget = false;
+        }
+    }
+
+    // ------------------------------------------------------------ iscrizioni
+
+    fn archive_path(id: u32) -> String {
+        crate::tools::config_dir()
+            .map(|d| d.join(format!("archive-{id}.txt")))
+            .unwrap_or_else(|| std::path::PathBuf::from(format!("archive-{id}.txt")))
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    /// Controlla le iscrizioni scadute (ogni minuto) e, all'avvio, quelle da controllare.
+    fn subscriptions_tick(&mut self, ctx: &egui::Context) {
+        if self.cfg.subscriptions.is_empty() {
+            return;
+        }
+        let due_check = self
+            .ex
+            .sub_tick_at
+            .map(|t| t.elapsed().as_secs() >= 60)
+            .unwrap_or(true);
+        if !due_check {
+            return;
+        }
+        self.ex.sub_tick_at = Some(Instant::now());
+        if !self.ex.sub_started {
+            self.ex.sub_started = true;
+            if !self.cfg.sub_check_on_start {
+                return;
+            }
+        }
+        self.check_subscriptions(ctx, false);
+    }
+
+    /// Avvia il controllo di una iscrizione alla volta (finché non c'è un'altra
+    /// scarica in corso). `force`: ignora l'intervallo.
+    pub(super) fn check_subscriptions(&mut self, ctx: &egui::Context, force: bool) {
+        if self.running {
+            return;
+        }
+        let now = chrono::Utc::now().timestamp();
+        let every = self.cfg.sub_check_hours.max(1) as i64 * 3600;
+        let Some(i) = self
+            .cfg
+            .subscriptions
+            .iter()
+            .position(|s| force || now - s.last_check >= every)
+        else {
+            return;
+        };
+        let s = self.cfg.subscriptions[i].clone();
+        let mut cfg = self.cfg.clone();
+        cfg.archive_file = Self::archive_path(s.id);
+        cfg.playlist = true;
+        // la prima volta si prendono solo gli ultimi video, poi tutti i nuovi
+        cfg.playlist_items = if s.last_check == 0 { "1:3" } else { "1:30" }.to_string();
+        self.cfg.subscriptions[i].last_check = now;
+        self.cfg.save();
+        self.notice(&tr!(
+            format!("Controllo i video nuovi di «{}»", s.name),
+            format!("Checking new videos of “{}”", s.name)
+        ));
+        self.begin_batch(ctx, vec![s.url], cfg);
+    }
+
+    pub(super) fn subscriptions_card(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        card(ui, |ui| {
+            let weak = ui.visuals().weak_text_color();
+            ui.label(RichText::new(tr!("Iscrizioni", "Subscriptions")).strong());
+            ui.label(
+                RichText::new(tr!(
+                    "Un canale o una playlist: Dropall scarica solo i video nuovi. La prima volta prende gli ultimi 3.",
+                    "A channel or playlist: Dropall downloads only new videos. The first time it takes the latest 3."
+                ))
+                .small()
+                .color(weak),
+            );
+            let mut remove: Option<usize> = None;
+            for (i, s) in self.cfg.subscriptions.iter().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.add(egui::Label::new(&s.name).truncate());
+                    let r = ui.small_button(tr!("Rimuovi", "Remove"));
+                    r.widget_info(|| {
+                        egui::WidgetInfo::labeled(
+                            egui::Role::Button,
+                            true,
+                            format!("{} {}", tr!("Rimuovi", "Remove"), s.name),
+                        )
+                    });
+                    if r.clicked() {
+                        remove = Some(i);
+                    }
+                });
+            }
+            if let Some(i) = remove {
+                let s = self.cfg.subscriptions.remove(i);
+                let _ = std::fs::remove_file(Self::archive_path(s.id));
+            }
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.ex.sub_new)
+                        .hint_text("https://www.youtube.com/@canale")
+                        .desired_width(300.0),
+                );
+                let ok = self.ex.sub_new.trim().starts_with("http");
+                ui.add_enabled_ui(ok, |ui| {
+                    if ui.button(tr!("Aggiungi", "Add")).clicked() {
+                        let url = self.ex.sub_new.trim().to_string();
+                        let id = self
+                            .cfg
+                            .subscriptions
+                            .iter()
+                            .map(|s| s.id)
+                            .max()
+                            .unwrap_or(0)
+                            + 1;
+                        let name = url
+                            .trim_end_matches('/')
+                            .rsplit('/')
+                            .next()
+                            .filter(|n| !n.is_empty())
+                            .unwrap_or(&url)
+                            .to_string();
+                        self.cfg.subscriptions.push(crate::config::Subscription {
+                            id,
+                            url,
+                            name,
+                            last_check: 0,
+                        });
+                        self.ex.sub_new.clear();
+                    }
+                });
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.label(tr!("Controlla ogni", "Check every"));
+                ui.add(egui::DragValue::new(&mut self.cfg.sub_check_hours).range(1..=168))
+                    .widget_info(|| {
+                        egui::WidgetInfo::labeled(
+                            egui::Role::SpinButton,
+                            true,
+                            tr!("Ore tra i controlli", "Hours between checks"),
+                        )
+                    });
+                ui.label(tr!("ore", "hours"));
+                ui.checkbox(
+                    &mut self.cfg.sub_check_on_start,
+                    tr!("anche all'avvio", "also at startup"),
+                );
+            });
+            ui.add_enabled_ui(!self.cfg.subscriptions.is_empty() && !self.running, |ui| {
+                if ui.button(tr!("Controlla adesso", "Check now")).clicked() {
+                    self.check_subscriptions(ctx, true);
+                }
+            });
+        });
+    }
+
+    /// Opzioni dei video: sottotitoli, capitoli, cartelle automatiche.
+    pub(super) fn media_options_ui(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(tr!("Sottotitoli (lingue)", "Subtitles (languages)"));
+            ui.add(
+                egui::TextEdit::singleline(&mut self.cfg.subs_langs)
+                    .hint_text("it,en")
+                    .desired_width(110.0),
+            )
+            .widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::Role::TextInput,
+                    true,
+                    tr!("Lingue dei sottotitoli", "Subtitle languages"),
+                )
+            });
+            ui.checkbox(
+                &mut self.cfg.subs_embed,
+                tr!("dentro il video", "inside the video"),
+            );
+        });
+        ui.checkbox(
+            &mut self.cfg.embed_chapters,
+            tr!("Inserisci i capitoli nei video", "Embed chapters in videos"),
+        );
+        egui::ComboBox::from_label(tr!("Sottocartella automatica", "Automatic subfolder"))
+            .selected_text(folder_by_label(&self.cfg.folder_by))
+            .show_ui(ui, |ui| {
+                for s in ["none", "channel", "site"] {
+                    if ui
+                        .selectable_label(self.cfg.folder_by == s, folder_by_label(s))
+                        .clicked()
+                    {
+                        self.cfg.folder_by = s.to_string();
+                    }
+                }
+            });
+    }
+
     // ------------------------------------------------------------ file di un torrent
 
     pub(super) fn open_torrent_files(&mut self, hash: &str, name: &str) {
@@ -429,6 +744,7 @@ impl App {
         let Some(w) = self.ex.tfiles.as_mut() else {
             return;
         };
+        let separate = self.cfg.separate_windows;
         let mut open = true;
         let mut go = false;
         let mut all = false;
@@ -440,63 +756,63 @@ impl App {
             .map(|&i| w.files[i].size)
             .sum();
         let count = shown.iter().filter(|&&i| w.sel[i]).count();
-        egui::Window::new(tr!(
-            "Scegli i file da scaricare",
-            "Choose the files to download"
-        ))
-        .open(&mut open)
-        .collapsible(false)
-        .default_width(560.0)
-        .default_height(420.0)
-        .show(ctx, |ui| {
-            ui.add(egui::Label::new(RichText::new(&w.name).strong()).truncate());
-            ui.horizontal(|ui| {
-                if ui.button(tr!("Seleziona tutto", "Select all")).clicked() {
-                    for &i in &shown {
-                        w.sel[i] = true;
+        tool_window(
+            ctx,
+            separate,
+            "tfiles",
+            tr!("Scegli i file da scaricare", "Choose the files to download"),
+            [600.0, 520.0],
+            &mut open,
+            &mut |ui| {
+                ui.add(egui::Label::new(RichText::new(&w.name).strong()).truncate());
+                ui.horizontal(|ui| {
+                    if ui.button(tr!("Seleziona tutto", "Select all")).clicked() {
+                        for &i in &shown {
+                            w.sel[i] = true;
+                        }
                     }
-                }
-                if ui.button(tr!("Deseleziona tutto", "Select none")).clicked() {
-                    for &i in &shown {
-                        w.sel[i] = false;
-                    }
-                }
-            });
-            egui::ScrollArea::vertical()
-                .max_height(300.0)
-                .auto_shrink([false, true])
-                .show(ui, |ui| {
-                    for &i in &shown {
-                        let f = &w.files[i];
-                        let text = format!("{}   ({})", f.path, dm::fmt_size(f.size));
-                        ui.checkbox(&mut w.sel[i], text);
+                    if ui.button(tr!("Deseleziona tutto", "Select none")).clicked() {
+                        for &i in &shown {
+                            w.sel[i] = false;
+                        }
                     }
                 });
-            ui.separator();
-            ui.label(tr!(
-                format!("{count} file scelti, {}", dm::fmt_size(total)),
-                format!("{count} files chosen, {}", dm::fmt_size(total))
-            ));
-            ui.horizontal(|ui| {
-                ui.add_enabled_ui(count > 0, |ui| {
+                egui::ScrollArea::vertical()
+                    .max_height(300.0)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        for &i in &shown {
+                            let f = &w.files[i];
+                            let text = format!("{}   ({})", f.path, dm::fmt_size(f.size));
+                            ui.checkbox(&mut w.sel[i], text);
+                        }
+                    });
+                ui.separator();
+                ui.label(tr!(
+                    format!("{count} file scelti, {}", dm::fmt_size(total)),
+                    format!("{count} files chosen, {}", dm::fmt_size(total))
+                ));
+                ui.horizontal(|ui| {
+                    ui.add_enabled_ui(count > 0, |ui| {
+                        if ui
+                            .button(tr!("Scarica la selezione", "Download the selection"))
+                            .clicked()
+                        {
+                            go = true;
+                        }
+                    });
                     if ui
-                        .button(tr!("Scarica la selezione", "Download the selection"))
+                        .button(tr!("Scarica tutto", "Download everything"))
                         .clicked()
                     {
-                        go = true;
+                        all = true;
+                    }
+                    if ui.button(tr!("Più tardi", "Later")).clicked() {
+                        cancel = true;
                     }
                 });
-                if ui
-                    .button(tr!("Scarica tutto", "Download everything"))
-                    .clicked()
-                {
-                    all = true;
-                }
-                if ui.button(tr!("Più tardi", "Later")).clicked() {
-                    cancel = true;
-                }
-            });
-        });
+            },
+        );
         if all {
             for &i in &shown {
                 w.sel[i] = true;
@@ -835,13 +1151,17 @@ impl App {
                 Err(_) => v.state = VerifyState::Done(Err(String::new())),
             }
         }
+        let separate = self.cfg.separate_windows;
         let mut open = true;
         let mut start = false;
-        egui::Window::new(tr!("Controlla il file (SHA-256)", "Check the file (SHA-256)"))
-            .open(&mut open)
-            .collapsible(false)
-            .default_width(520.0)
-            .show(ctx, |ui| {
+        tool_window(
+            ctx,
+            separate,
+            "verify",
+            tr!("Controlla il file (SHA-256)", "Check the file (SHA-256)"),
+            [560.0, 380.0],
+            &mut open,
+            &mut |ui| {
                 ui.add(egui::Label::new(v.path.to_string_lossy()).truncate());
                 ui.label(tr!(
                     "Incolla l'impronta SHA-256 pubblicata dal sito da cui hai scaricato il file.",
@@ -890,14 +1210,18 @@ impl App {
                                     "The file is DIFFERENT: it may be corrupted or altered. Download it again."
                                 ),
                             );
-                            ui.label(format!("{}: {h}", tr!("Impronta del tuo file", "Your file's checksum")));
+                            ui.label(format!(
+                                "{}: {h}",
+                                tr!("Impronta del tuo file", "Your file's checksum")
+                            ));
                         }
                     }
                     VerifyState::Done(Err(e)) => {
                         ui.colored_label(super::ERR, e.clone());
                     }
                 }
-            });
+            },
+        );
         if start {
             let path = v.path.clone();
             let (tx, rx) = channel();
@@ -918,6 +1242,7 @@ impl App {
 
     pub(super) fn open_preview(&mut self, url: String) {
         self.ex.preview = Some(PreviewUi {
+            sel: Vec::new(),
             url,
             state: PreviewState::Idle,
         });
@@ -929,7 +1254,10 @@ impl App {
         };
         if let PreviewState::Loading(rx) = &p.state {
             match rx.try_recv() {
-                Ok(Ok(v)) => p.state = PreviewState::Ready(v),
+                Ok(Ok(v)) => {
+                    p.sel = vec![true; v.items.len()];
+                    p.state = PreviewState::Ready(v);
+                }
                 Ok(Err(e)) => p.state = PreviewState::Failed(e),
                 Err(std::sync::mpsc::TryRecvError::Empty) => {
                     ctx.request_repaint_after(Duration::from_millis(200))
@@ -937,14 +1265,19 @@ impl App {
                 Err(_) => p.state = PreviewState::Failed(String::new()),
             }
         }
+        let separate = self.cfg.separate_windows;
         let mut open = true;
         let mut go = false;
         let mut add = false;
-        egui::Window::new(tr!("Anteprima", "Preview"))
-            .open(&mut open)
-            .collapsible(false)
-            .default_width(520.0)
-            .show(ctx, |ui| {
+        let mut add_sel = false;
+        tool_window(
+            ctx,
+            separate,
+            "preview",
+            tr!("Anteprima", "Preview"),
+            [580.0, 620.0],
+            &mut open,
+            &mut |ui| {
                 ui.label(tr!(
                     "Vedi titolo, durata e qualità di un video o di una playlist prima di scaricarlo.",
                     "See the title, length and quality of a video or playlist before downloading it."
@@ -968,7 +1301,11 @@ impl App {
                         ui.colored_label(
                             super::WARN,
                             if e.is_empty() {
-                                tr!("Non sono riuscito a leggere questo link.", "Could not read this link.").to_string()
+                                tr!(
+                                    "Non sono riuscito a leggere questo link.",
+                                    "Could not read this link."
+                                )
+                                .to_string()
                             } else {
                                 e.clone()
                             },
@@ -995,17 +1332,59 @@ impl App {
                         if let Some(s) = v.size_bytes {
                             ui.label(format!(
                                 "{} {}",
-                                tr!("Dimensione stimata (al massimo)", "Estimated size (at most)"),
+                                tr!(
+                                    "Dimensione stimata (al massimo)",
+                                    "Estimated size (at most)"
+                                ),
                                 dm::fmt_size(s)
                             ));
                         }
+                        if v.items.len() > 1 {
+                            ui.horizontal(|ui| {
+                                if ui.button(tr!("Tutti", "All")).clicked() {
+                                    p.sel.iter_mut().for_each(|s| *s = true);
+                                }
+                                if ui.button(tr!("Nessuno", "None")).clicked() {
+                                    p.sel.iter_mut().for_each(|s| *s = false);
+                                }
+                            });
+                            egui::ScrollArea::vertical()
+                                .max_height(220.0)
+                                .show(ui, |ui| {
+                                    for (i, (t, d)) in v.items.iter().enumerate() {
+                                        let dur = d.map(dm::fmt_hms).unwrap_or_default();
+                                        if let Some(s) = p.sel.get_mut(i) {
+                                            ui.checkbox(s, format!("{}. {t}  {dur}", i + 1));
+                                        }
+                                    }
+                                });
+                            let n = p.sel.iter().filter(|s| **s).count();
+                            ui.add_enabled_ui(n > 0, |ui| {
+                                if ui
+                                    .button(tr!(
+                                        format!("Aggiungi i {n} video scelti"),
+                                        format!("Add the {n} chosen videos")
+                                    ))
+                                    .clicked()
+                                {
+                                    add_sel = true;
+                                }
+                            });
+                        }
                         ui.add_space(6.0);
-                        if ui.button(tr!("Aggiungi ai link da scaricare", "Add to the links to download")).clicked() {
+                        if ui
+                            .button(tr!(
+                                "Aggiungi tutto ai link da scaricare",
+                                "Add everything to the links to download"
+                            ))
+                            .clicked()
+                        {
                             add = true;
                         }
                     }
                 }
-            });
+            },
+        );
         if go {
             let url = p.url.trim().to_string();
             let url = if url.contains("://") {
@@ -1023,8 +1402,20 @@ impl App {
             p.state = PreviewState::Loading(rx);
         }
         let url = p.url.trim().to_string();
+        let chosen: Vec<String> = p
+            .sel
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| **s)
+            .map(|(i, _)| (i + 1).to_string())
+            .collect();
         if !open {
             self.ex.preview = None;
+        }
+        if add_sel {
+            self.dl.playlist_items = chosen.join(",");
+            self.dl.playlist = true;
+            add = true;
         }
         if add {
             if !self.home.input.is_empty() && !self.home.input.ends_with('\n') {
@@ -1126,6 +1517,21 @@ impl App {
                     }
                 }
             });
+            self.media_options_ui(ui);
+            ui.checkbox(
+                &mut self.cfg.separate_windows,
+                tr!(
+                    "Apri gli strumenti in finestre separate",
+                    "Open tools in separate windows"
+                ),
+            );
+            ui.checkbox(
+                &mut self.cfg.speed_widget,
+                tr!(
+                    "Mostra la velocità in una finestrella sempre in primo piano",
+                    "Show speed in a small always-on-top window"
+                ),
+            );
             ui.checkbox(
                 &mut self.cfg.torrent_choose_files,
                 tr!(
@@ -1275,17 +1681,29 @@ impl App {
     pub(super) fn add_file_downloads(&mut self, lines: &[String], queue: u64, own: u32) -> usize {
         let base = self.dl.dm_dir.clone();
         let conns = self.dl.dm_connections;
-        if !self.dl.auto_categories {
+        let by_site = self.dl.folder_by == "site";
+        if !self.dl.auto_categories && !by_site {
             return self
                 .dm
                 .add_limited(&lines.join("\n"), &base, queue, conns, own);
         }
         let mut groups: Vec<(std::path::PathBuf, Vec<String>)> = Vec::new();
         for l in lines {
-            let dir = match extras::category_of(&dm::name_from_url(l)).folder() {
+            let mut dir = match self
+                .dl
+                .auto_categories
+                .then(|| extras::category_of(&dm::name_from_url(l)).folder())
+                .flatten()
+            {
                 Some(f) => base.join(f),
                 None => base.clone(),
             };
+            if by_site {
+                let h = extras::host_of(l);
+                if !h.is_empty() {
+                    dir = dir.join(h);
+                }
+            }
             match groups.iter_mut().find(|(d, _)| *d == dir) {
                 Some((_, v)) => v.push(l.clone()),
                 None => groups.push((dir, vec![l.clone()])),
@@ -1306,11 +1724,13 @@ impl App {
         self.verify_window(ctx);
         self.multi_window(ctx);
         self.notice_window(ctx);
+        self.subscriptions_tick(ctx);
         self.torrent_files_tick();
         self.torrent_files_window(ctx);
         self.preview_window(ctx);
         self.clip_tick(ctx);
         self.speed_tick();
+        self.speed_widget(ctx);
         self.update_tick(ctx);
         self.retry_tick();
         self.access_tick(ctx);
@@ -1498,7 +1918,7 @@ impl App {
         if !self.ex.shortcuts {
             return;
         }
-        let rows: [(&str, &str); 10] = [
+        let rows: [(&str, &str); 11] = [
             (
                 "Ctrl+1 … Ctrl+4",
                 tr!(
@@ -1509,6 +1929,13 @@ impl App {
             ("Ctrl+Invio", tr!("Scarica", "Download")),
             ("Ctrl+K", tr!("Barra dei comandi", "Command bar")),
             ("Ctrl+F", tr!("Cerca nell'elenco", "Search the list")),
+            (
+                "↑ ↓ Pag↑ Pag↓ Inizio Fine",
+                tr!(
+                    "Scegli un download nell'elenco",
+                    "Choose a download in the list"
+                ),
+            ),
             ("F1", tr!("Questa finestra", "This window")),
             (
                 "Ctrl + / Ctrl −",
@@ -1579,14 +2006,18 @@ impl App {
                 Err(_) => site.state = SiteState::Failed(String::new()),
             }
         }
+        let separate = self.cfg.separate_windows;
         let mut open = true;
         let mut add: Option<Vec<String>> = None;
         let mut search = false;
-        egui::Window::new(tr!("File di una pagina web", "Files on a web page"))
-            .open(&mut open)
-            .collapsible(false)
-            .default_width(560.0)
-            .show(ctx, |ui| {
+        tool_window(
+            ctx,
+            separate,
+            "site",
+            tr!("File di una pagina web", "Files on a web page"),
+            [620.0, 560.0],
+            &mut open,
+            &mut |ui| {
                 ui.label(tr!(
                     "Incolla l'indirizzo di una pagina: Dropall cerca i file che contiene (documenti, musica, video, archivi, programmi, immagini).",
                     "Paste the address of a page: Dropall looks for the files it links to (documents, music, video, archives, programs, images)."
@@ -1610,7 +2041,11 @@ impl App {
                         ui.colored_label(
                             super::WARN,
                             if e.is_empty() {
-                                tr!("Non sono riuscito a leggere la pagina.", "Could not read the page.").to_string()
+                                tr!(
+                                    "Non sono riuscito a leggere la pagina.",
+                                    "Could not read the page."
+                                )
+                                .to_string()
                             } else {
                                 e.clone()
                             },
@@ -1618,39 +2053,54 @@ impl App {
                     }
                     SiteState::Ready(list) => {
                         if list.is_empty() {
-                            ui.label(tr!("Nessun file trovato in questa pagina.", "No files found on this page."));
+                            ui.label(tr!(
+                                "Nessun file trovato in questa pagina.",
+                                "No files found on this page."
+                            ));
                         } else {
                             ui.horizontal(|ui| {
-                                if ui.small_button(tr!("Seleziona tutti", "Select all")).clicked() {
+                                if ui
+                                    .small_button(tr!("Seleziona tutti", "Select all"))
+                                    .clicked()
+                                {
                                     list.iter_mut().for_each(|(_, b)| *b = true);
                                 }
                                 if ui.small_button(tr!("Nessuno", "None")).clicked() {
                                     list.iter_mut().for_each(|(_, b)| *b = false);
                                 }
                             });
-                            egui::ScrollArea::vertical().max_height(280.0).show(ui, |ui| {
-                                for (f, on) in list.iter_mut() {
-                                    ui.checkbox(on, &f.name);
-                                }
-                            });
+                            egui::ScrollArea::vertical()
+                                .max_height(280.0)
+                                .show(ui, |ui| {
+                                    for (f, on) in list.iter_mut() {
+                                        ui.checkbox(on, &f.name);
+                                    }
+                                });
                             let n = list.iter().filter(|(_, b)| *b).count();
                             ui.add_enabled_ui(n > 0, |ui| {
                                 if ui
                                     .button(match n {
                                         1 => tr!("Aggiungi 1 file", "Add 1 file").to_string(),
-                                        n => tr!(format!("Aggiungi {n} file"), format!("Add {n} files")),
+                                        n => tr!(
+                                            format!("Aggiungi {n} file"),
+                                            format!("Add {n} files")
+                                        ),
                                     })
                                     .clicked()
                                 {
                                     add = Some(
-                                        list.iter().filter(|(_, b)| *b).map(|(f, _)| f.url.clone()).collect(),
+                                        list.iter()
+                                            .filter(|(_, b)| *b)
+                                            .map(|(f, _)| f.url.clone())
+                                            .collect(),
                                     );
                                 }
                             });
                         }
                     }
                 }
-            });
+            },
+        );
         if search {
             let url = site.url.trim().to_string();
             let url = if url.contains("://") {
@@ -1871,4 +2321,51 @@ fn multi_label(s: &str) -> &'static str {
         ),
         _ => tr!("Chiedimelo ogni volta", "Ask me every time"),
     }
+}
+
+fn folder_by_label(s: &str) -> &'static str {
+    match s {
+        "channel" => tr!("Una cartella per canale", "One folder per channel"),
+        "site" => tr!("Una cartella per sito", "One folder per site"),
+        _ => tr!("Nessuna", "None"),
+    }
+}
+
+/// Finestra di uno strumento: una finestra di sistema a parte (come in FDM) oppure,
+/// se disattivata o non supportata, una finestra dentro quella principale.
+fn tool_window(
+    ctx: &egui::Context,
+    separate: bool,
+    id: &str,
+    title: &str,
+    size: [f32; 2],
+    open: &mut bool,
+    body: &mut dyn FnMut(&mut egui::Ui),
+) {
+    if !separate {
+        egui::Window::new(title)
+            .open(open)
+            .collapsible(false)
+            .default_width(size[0].min(560.0))
+            .show(ctx, |ui| body(ui));
+        return;
+    }
+    let builder = egui::ViewportBuilder::default()
+        .with_title(title)
+        .with_inner_size(size)
+        .with_min_inner_size([360.0, 240.0]);
+    ctx.show_viewport_immediate(egui::ViewportId::from_hash_of(id), builder, |ui, class| {
+        if class == egui::ViewportClass::EmbeddedWindow {
+            egui::ScrollArea::vertical().show(ui, |ui| body(ui));
+        } else {
+            egui::Frame::central_panel(ui.style()).show(ui, |ui| {
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| body(ui));
+            });
+        }
+        if ui.ctx().input(|i| i.viewport().close_requested()) {
+            *open = false;
+        }
+    });
 }

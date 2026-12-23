@@ -902,7 +902,7 @@ impl App {
                     },
                 );
                 ui.add_space(gap);
-                if super::table::settle_selection() {
+                if super::table::settle_selection() || list_keys(ui.ctx()) {
                     ui.ctx().request_repaint();
                 }
                 ui.allocate_ui_with_layout(
@@ -916,7 +916,7 @@ impl App {
             });
         } else {
             self.master_list(ui, &snap, &tors, (active, queued, done, failed));
-            if super::table::settle_selection() {
+            if super::table::settle_selection() || list_keys(ui.ctx()) {
                 ui.ctx().request_repaint();
             }
             ui.add_space(12.0);
@@ -1422,6 +1422,34 @@ fn tile(ui: &mut egui::Ui, width: f32, selected: bool, title: &str, sub: &str) -
         }
     }
     resp.clicked()
+}
+
+/// Frecce, Pagina su/giù, Inizio e Fine spostano la scelta nell'elenco
+/// (solo se non si sta scrivendo in un campo).
+fn list_keys(ctx: &egui::Context) -> bool {
+    if ctx.egui_wants_keyboard_input() {
+        return false;
+    }
+    use egui::{Key, Modifiers};
+    let none = Modifiers::NONE;
+    let step = ctx.input_mut(|i| {
+        if i.consume_key(none, Key::ArrowDown) {
+            Some(1)
+        } else if i.consume_key(none, Key::ArrowUp) {
+            Some(-1)
+        } else if i.consume_key(none, Key::PageDown) {
+            Some(8)
+        } else if i.consume_key(none, Key::PageUp) {
+            Some(-8)
+        } else if i.consume_key(none, Key::Home) {
+            Some(i32::MIN)
+        } else if i.consume_key(none, Key::End) {
+            Some(i32::MAX)
+        } else {
+            None
+        }
+    });
+    step.is_some_and(super::table::step_selection)
 }
 
 #[cfg(test)]

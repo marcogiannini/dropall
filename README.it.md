@@ -36,6 +36,9 @@ Funziona su **Windows, Linux e macOS**, è piccolo e leggero (l'AppImage per Lin
 - **Scorciatoie da tastiera e partenza più chiara.** Ctrl+1…4 cambiano pagina e Ctrl+Invio avvia il download; cambiando pagina il focus va al suo inizio, così chi usa la tastiera o uno screen reader sa dove si trova. Sotto il campo del link una riga mostra sempre dove e come verrà scaricato (cartella, formato, limite di velocità), con un pulsante *Cambia* per modificarlo lì.
 - **Download in tre passi.** Incolla il link, scegli cosa vuoi (solo la musica, il video o altro), scegli la cartella e premi un solo grande pulsante. Nelle finestre larghe un pannello *Sta scaricando* mostra cosa è in corso.
 - **Nuovo elenco download, «Bussola».** A sinistra una lista compatta, a destra il dettaglio del download scelto (stato, velocità, dimensione) con i suoi pulsanti.
+- **Strumenti in finestre separate.** Anteprima, file di una pagina web, controllo del file e scelta dei file di un torrent si aprono in finestre di sistema a parte, come in un classico gestore di download (si può disattivare), e una finestrella sempre in primo piano mostra la velocità con il grafico.
+- **Iscrizioni, sottotitoli e playlist a scelta.** Iscriviti a un canale o a una playlist e Dropall scarica solo i video nuovi; dall'anteprima scegli quali video di una playlist scaricare; aggiungi sottotitoli (dentro il video o a parte) e capitoli; ordina i file in una cartella per canale o per sito.
+- **Frecce nell'elenco.** Su, giù, Pag su, Pag giù, Inizio e Fine si spostano tra i download e l'elenco scorre di conseguenza.
 - **Scegli i file di un torrent.** Torrent e magnet mostrano prima l'elenco dei file e scaricano solo quelli che scegli. Dropall controlla anche lo spazio libero prima di scaricare e salta i link già presenti nell'elenco.
 - **Gli aggiornamenti li decidi tu.** Dropall ti avvisa quando c'è una nuova versione e scegli: *Aggiorna ora*, *Più tardi* o *Salta questa versione*. L'installazione automatica è ora un'opzione nelle impostazioni.
 - **Più file insieme.** Scegli quanti file scaricare contemporaneamente e, quando ne aggiungi più di uno, il programma chiede se avviarli tutti subito o solo il primo, mettendo gli altri in coda. L'elenco è ora diviso in gruppi (Sta scaricando, In coda, Finiti, Con errori).
@@ -159,6 +162,8 @@ Spotify cifra l'audio (DRM) e yt-dlp non lo scarica. Dropall legge soltanto i
 | Windows (portatile) | `dropall-windows-x86_64.exe` | senza installazione: doppio clic e via |
 | Linux | `dropall-linux-x86_64.AppImage` | `chmod +x` e doppio clic (l'auto-aggiornamento funziona solo da AppImage) |
 | macOS | `Dropall-macos-universal.app.zip` (un'app sola per Apple Silicon e Intel) | decomprimi, trascina in *Applicazioni*; la prima volta tasto destro → Apri (l'app non è notarizzata). Se macOS la dichiara «danneggiata»: `xattr -cr /Applications/Dropall.app` |
+
+**Gestori di pacchetti.** In [`packaging/`](packaging/) ci sono i modelli per winget, Homebrew e Flatpak, con i passaggi per pubblicarli e per firmare il codice in [`docs/PACKAGING.md`](docs/PACKAGING.md); nei cataloghi ufficiali non ci sono ancora. Una lista di controllo per provare Dropall su Windows, macOS e con lo screen reader è in [`docs/TEST.md`](docs/TEST.md).
 
 Dati e strumenti scaricati stanno in:
 Windows `%APPDATA%\Dropall\Dropall\data`, Linux `~/.local/share/dropall`,

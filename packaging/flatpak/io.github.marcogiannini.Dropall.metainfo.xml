@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.marcogiannini.Dropall</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Dropall</name>
+  <summary>Universal downloader for video, music, files and torrents</summary>
+  <description>
+    <p>Dropall downloads video and music from YouTube and Spotify, any file from a web page and torrents, with a download queue, speed limits and updates you decide about.</p>
+    <p>It is open source and works on Linux, Windows and macOS.</p>
+  </description>
+  <launchable type="desktop-id">dropall.desktop</launchable>
+  <url type="homepage">https://github.com/marcogiannini/dropall</url>
+  <url type="bugtracker">https://github.com/marcogiannini/dropall/issues</url>
+  <content_rating type="oars-1.1"/>
+  <categories>
+    <category>Network</category>
+    <category>AudioVideo</category>
+  </categories>
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
+</component>

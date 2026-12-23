@@ -369,6 +369,25 @@ pub fn filter_indices(labels: &[String], query: &str) -> Vec<usize> {
 // ---------------------------------------------------------------- nomi dei file
 
 /// Modello yt-dlp per il nome dei file di video e musica.
+/// Nome del sito di un indirizzo (senza porta né «www.»), per le cartelle per sito.
+pub fn host_of(url: &str) -> String {
+    let rest = url.split("://").nth(1).unwrap_or(url);
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = host.rsplit('@').next().unwrap_or(host);
+    let host = host.split(':').next().unwrap_or(host);
+    let host = host.strip_prefix("www.").unwrap_or(host);
+    crate::downloader::sanitize(host)
+}
+
+/// Prefisso di cartella del modello di nome: per canale o per sito (vuoto se non richiesto).
+pub fn folder_prefix(by: &str) -> &'static str {
+    match by {
+        "channel" => "%(channel,uploader|Altro)s/",
+        "site" => "%(extractor_key)s/",
+        _ => "",
+    }
+}
+
 pub fn name_template(style: &str) -> &'static str {
     match style {
         "title" => "%(title).150B.%(ext)s",
@@ -535,6 +554,8 @@ pub struct Preview {
     pub entries: Option<usize>,
     pub best_height: Option<u64>,
     pub size_bytes: Option<u64>,
+    /// i primi video di una playlist: titolo e durata
+    pub items: Vec<(String, Option<u64>)>,
 }
 
 /// Legge il JSON di `yt-dlp --dump-single-json`.
@@ -569,7 +590,25 @@ pub fn parse_preview(json: &str) -> Option<Preview> {
             })
             .max()
     });
+    let items = v
+        .get("entries")
+        .and_then(|e| e.as_array())
+        .map(|a| {
+            a.iter()
+                .map(|x| {
+                    (
+                        x.get("title")
+                            .and_then(|t| t.as_str())
+                            .unwrap_or("?")
+                            .to_string(),
+                        x.get("duration").and_then(|d| d.as_f64()).map(|d| d as u64),
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     Some(Preview {
+        items,
         title,
         channel,
         duration_secs: v.get("duration").and_then(|d| d.as_f64()).map(|d| d as u64),
@@ -726,6 +765,14 @@ mod tests {
         assert!(!is_retryable("HTTP 404 Not Found"));
         assert!(!is_retryable("No space left on device"));
         assert!(retry_delay_secs(1) < retry_delay_secs(3));
+    }
+
+    #[test]
+    fn host_names_for_folders() {
+        assert_eq!(host_of("https://www.esempio.it:8080/a/b.mp4"), "esempio.it");
+        assert_eq!(host_of("http://user@cdn.sito.org/x?y=1"), "cdn.sito.org");
+        assert_eq!(folder_prefix("none"), "");
+        assert!(folder_prefix("channel").ends_with('/'));
     }
 
     #[test]

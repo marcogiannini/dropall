@@ -70,6 +70,8 @@ thread_local! {
     static SEL: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
     /// le voci viste nell'ultimo disegno dell'elenco, per scegliere la prima se la scelta sparisce
     static KEYS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// dopo un tasto freccia la riga scelta va portata in vista
+    static SCROLL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Tipo di download scelto nella barra laterale.
@@ -177,6 +179,32 @@ pub(super) fn settle_selection() -> bool {
     })
 }
 
+/// Sposta la scelta nell'elenco con la tastiera: `step` righe (negativo = su),
+/// oppure all'inizio/alla fine con `i32::MIN` / `i32::MAX`. Restituisce true se è cambiata.
+pub(super) fn step_selection(step: i32) -> bool {
+    KEYS.with(|k| {
+        let k = k.borrow();
+        if k.is_empty() {
+            return false;
+        }
+        SEL.with(|s| {
+            let mut s = s.borrow_mut();
+            let cur = k.iter().position(|x| *x == *s).unwrap_or(0) as i64;
+            let next = match step {
+                i32::MIN => 0,
+                i32::MAX => k.len() as i64 - 1,
+                d => (cur + d as i64).clamp(0, k.len() as i64 - 1),
+            } as usize;
+            let changed = k[next] != *s;
+            if changed {
+                *s = k[next].clone();
+                SCROLL.with(|c| c.set(true));
+            }
+            changed
+        })
+    })
+}
+
 fn key_of(r: &Row) -> String {
     format!("{}\u{1}{}", r.kind.short(), r.name)
 }
@@ -219,6 +247,9 @@ fn list_item(ui: &mut egui::Ui, r: &Row, key: String, actions: impl FnOnce(&mut 
     });
     if resp.clicked() || resp.secondary_clicked() {
         SEL.with(|s| *s.borrow_mut() = key);
+    }
+    if selected && SCROLL.with(|c| c.replace(false)) {
+        resp.scroll_to_me(None);
     }
     // clic destro: gli stessi comandi della scheda di dettaglio
     resp.context_menu(|ui| actions(ui));
