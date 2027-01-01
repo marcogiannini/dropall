@@ -77,17 +77,54 @@ static void write_resume(gt_session *s, lt::add_torrent_params const &p, std::st
     fs::rename(tmp, resume_path(s, hash), ec);
 }
 
+// Files that are not complete yet carry this suffix on disk, so nobody takes them for finished.
+static const std::string PARTIAL = ".dropall";
+
+// Gives every file the name it should have right now: "x.iso.dropall" while it is incomplete,
+// "x.iso" once all of its pieces are verified. Files already on disk are renamed along.
+static void settle_names(lt::torrent_handle const &h) {
+    if (!h.is_valid()) return;
+    auto ti = h.torrent_file();
+    if (!ti) return;
+    lt::file_storage const &orig = ti->orig_files();
+    lt::file_storage const &now = ti->files();
+    std::vector<std::int64_t> prog;
+    h.file_progress(prog, lt::torrent_handle::piece_granularity);
+    for (int i = 0; i < orig.num_files() && (size_t)i < prog.size(); i++) {
+        lt::file_index_t fi{i};
+        if (orig.pad_file_at(fi)) continue;
+        std::string want = orig.file_path(fi);
+        if (prog[(size_t)i] < orig.file_size(fi)) want += PARTIAL;
+        if (now.file_path(fi) != want) h.rename_file(fi, want);
+    }
+}
+
+// Renames are asynchronous: file_renamed_alert runs settle_names again, so a file that completes
+// while it is being renamed still ends up with its final name.
+static void follow_names(lt::alert *a) {
+    if (auto *c = lt::alert_cast<lt::torrent_checked_alert>(a)) {
+        settle_names(c->handle);
+    } else if (auto *c = lt::alert_cast<lt::file_completed_alert>(a)) {
+        settle_names(c->handle);
+    } else if (auto *r = lt::alert_cast<lt::file_renamed_alert>(a)) {
+        settle_names(r->handle);
+        r->handle.save_resume_data(lt::torrent_handle::save_info_dict);
+    }
+}
+
 // Drains the alert queue: stores resume data, pauses finished torrents when
 // seeding is off.
 static void pump(gt_session *s) {
     std::vector<lt::alert *> alerts;
     s->ses.pop_alerts(&alerts);
     for (lt::alert *a : alerts) {
+        follow_names(a);
         if (auto *r = lt::alert_cast<lt::save_resume_data_alert>(a)) {
             write_resume(s, r->params, hash_of(r->handle));
         } else if (auto *m = lt::alert_cast<lt::metadata_received_alert>(a)) {
             m->handle.save_resume_data(lt::torrent_handle::save_info_dict);
         } else if (auto *f = lt::alert_cast<lt::torrent_finished_alert>(a)) {
+            settle_names(f->handle);
             f->handle.save_resume_data(lt::torrent_handle::save_info_dict);
             if (!s->seed_after) f->handle.pause();
         }
@@ -129,7 +166,8 @@ gt_session *gt_create(const char *state_dir, int listen_port, int test_mode) {
     p.set_str(lt::settings_pack::dht_bootstrap_nodes,
               "router.bittorrent.com:6881,router.utorrent.com:6881,dht.transmissionbt.com:6881,dht.libtorrent.org:25401");
     p.set_int(lt::settings_pack::alert_mask,
-              lt::alert_category::error | lt::alert_category::status | lt::alert_category::storage);
+              lt::alert_category::error | lt::alert_category::status | lt::alert_category::storage |
+                  lt::alert_category::file_progress);
     auto *s = new gt_session(std::move(p));
     s->state_dir = state_dir;
     s->port = listen_port;
@@ -192,7 +230,7 @@ int gt_files(gt_session *s, const char *hash, gt_file *out, int max) {
     if (!h.is_valid()) return -1;
     auto ti = h.torrent_file();
     if (!ti) return -1;
-    lt::file_storage const &fs = ti->files();
+    lt::file_storage const &fs = ti->orig_files(); // without the ".dropall" suffix
     int n = fs.num_files();
     std::vector<std::int64_t> prog;
     h.file_progress(prog);

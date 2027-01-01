@@ -12,7 +12,12 @@ Annota per ogni punto «ok» o cosa è successo, e mandami l'elenco.
 
 ## 2. Download di file
 
-- [ ] Incolla 3 link a file e premi «Scarica»: compare «Più file da scaricare»
+- [ ] Ctrl+V sull'elenco con un link negli appunti: si apre «Aggiungi download» con il link già scritto
+- [ ] Mentre un file scarica, nella cartella si chiama `nome.est.dropall`; alla fine resta solo `nome.est`
+- [ ] Lo stesso per un torrent; un video a metà sta in `Incompleti.dropall`, che sparisce alla fine
+- [ ] Pausa, chiudi e riapri Dropall, Riprendi: continua da dove era rimasto (anche un video)
+- [ ] Scegli più righe con Maiusc+clic e premi Canc: compare una sola conferma
+- [ ] Incolla 3 link a file e premi «Scarica 3 link»: compare «Più file da scaricare»
 - [ ] «Inizia subito tutti insieme»: i tre file vanno insieme
 - [ ] «Inizia solo il primo»: gli altri stanno in coda e partono uno dopo l'altro
 - [ ] Incolla di nuovo un link già presente: compare l'avviso «già presenti»
@@ -53,11 +58,11 @@ Annota per ogni punto «ok» o cosa è successo, e mandami l'elenco.
 
 Prova con il programma aperto e solo la tastiera.
 
-- [ ] Tab percorre in ordine logico: campo link, pulsanti, elenco, barra laterale
+- [ ] Tab percorre in ordine logico: barra in alto, barra laterale, elenco, dettagli
 - [ ] Ogni pulsante viene letto con un nome comprensibile (non «pulsante» e basta)
-- [ ] I gruppi dell'elenco («Sta scaricando», «In coda», «Finiti») dicono se sono aperti o chiusi
+- [ ] I gruppi dell'elenco («In corso», «In coda», «Completati») dicono se sono aperti o chiusi
 - [ ] Le righe dell'elenco leggono nome, stato e percentuale
-- [ ] Frecce su/giù spostano la selezione nell'elenco; Invio apre i dettagli
+- [ ] Frecce su/giù spostano la selezione nell'elenco; Invio apre il file, Spazio mette in pausa
 - [ ] Le finestre (Anteprima, Scegli i file…) si annunciano quando si aprono e il focus va dentro
 - [ ] I messaggi brevi («N link già presenti…», «Impostazioni esportate») vengono annunciati
 - [ ] Le caselle e i campi numerici nelle impostazioni hanno un nome (per esempio «File scaricati insieme»)

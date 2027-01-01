@@ -4,21 +4,88 @@
 use crate::config::{Config, Mode};
 use crate::tr;
 use crate::{spotify, tools};
+use std::collections::HashSet;
 use std::io::{BufRead, BufReader, Read};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub enum Event {
     Log(String),
-    JobAdded { id: usize, label: String },
-    JobLabel { id: usize, label: String },
-    JobProgress { id: usize, pct: f32, detail: String },
-    JobFinished { id: usize, ok: bool, detail: String },
+    JobAdded {
+        /// basta per riprovarlo o riprenderlo più tardi (vedi `Input::Again`)
+        job: Job,
+        /// cartella dei pezzi non ancora completi
+        temp: PathBuf,
+    },
+    JobLabel {
+        id: usize,
+        label: String,
+    },
+    JobProgress {
+        id: usize,
+        pct: f32,
+        now: Progress,
+    },
+    JobFinished {
+        id: usize,
+        ok: bool,
+        detail: String,
+        /// i file salvati, nell'ordine in cui sono finiti
+        files: Vec<PathBuf>,
+    },
     Finished,
+}
+
+/// Come sta andando un video o un brano.
+#[derive(Default, Clone, Debug)]
+pub struct Progress {
+    pub detail: String,
+    pub speed: f64,
+    pub eta: Option<u64>,
+    pub total: Option<u64>,
+}
+
+impl Progress {
+    fn note(detail: &str) -> Self {
+        Self {
+            detail: detail.into(),
+            ..Self::default()
+        }
+    }
+}
+
+/// Cartella dove yt-dlp lavora finché un download non è completo: «Incompleti.dropall» dentro la
+/// cartella di destinazione, con una sottocartella per link. Nella destinazione arriva solo il file
+/// finito. Lo stesso link ritrova la stessa cartella, così «Riprova» continua da dove era rimasto.
+pub fn temp_dir(out_dir: &Path, target: &str) -> PathBuf {
+    let hash = target.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
+        (h ^ b as u64).wrapping_mul(0x0100_0000_01b3)
+    });
+    out_dir
+        .join(format!(
+            "{}.{}",
+            tr!("Incompleti", "Incomplete"),
+            crate::dm::PARTIAL_EXT
+        ))
+        .join(format!("{:08x}", hash as u32))
+}
+
+/// Cancella i pezzi di un download e, se non ce ne sono altri, la cartella che li contiene.
+pub fn clean_temp(temp: &Path) {
+    let inside_ours = temp
+        .parent()
+        .and_then(|p| p.extension())
+        .is_some_and(|e| e == crate::dm::PARTIAL_EXT);
+    if inside_ours {
+        let _ = std::fs::remove_dir_all(temp);
+        if let Some(p) = temp.parent() {
+            let _ = std::fs::remove_dir(p); // riesce solo se è vuota
+        }
+    }
 }
 
 pub type Emit = Arc<dyn Fn(Event) + Send + Sync>;
@@ -32,14 +99,62 @@ pub struct Toolset {
     pub mp3rgain: Option<PathBuf>,
 }
 
-struct Job {
-    id: usize,
-    target: String,
-    label: String,
+/// Un video, una playlist o un brano da scaricare.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
+pub struct Job {
+    pub id: usize,
+    pub target: String,
+    pub label: String,
     /// nome file senza estensione (brani Spotify)
     out_name: Option<String>,
     subdir: Option<String>,
     audio_only: bool,
+}
+
+impl Job {
+    /// Un link così com'è stato incollato.
+    pub fn link(id: usize, link: String) -> Self {
+        Self {
+            id,
+            target: link.clone(),
+            label: link,
+            out_name: None,
+            subdir: None,
+            audio_only: false,
+        }
+    }
+}
+
+/// Cosa chiede l'utente: un link nuovo, o un lavoro già visto da riprendere.
+#[derive(Clone, Debug)]
+pub enum Input {
+    Link(String),
+    Again(Box<Job>),
+}
+
+/// Ferma tutto oppure solo alcuni lavori.
+#[derive(Default)]
+pub struct Stop {
+    pub all: AtomicBool,
+    pub ids: Mutex<HashSet<usize>>,
+}
+
+impl Stop {
+    pub fn hit(&self, id: usize) -> bool {
+        self.all.load(Ordering::Relaxed)
+            || self
+                .ids
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .contains(&id)
+    }
+
+    pub fn stop(&self, id: usize) {
+        self.ids
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(id);
+    }
 }
 
 /// Toglie i caratteri non ammessi nei nomi file.
@@ -59,17 +174,27 @@ pub(crate) fn sanitize(s: &str) -> String {
 }
 
 pub fn run(
-    inputs: Vec<String>,
+    inputs: Vec<Input>,
     cfg: Config,
     tools: Toolset,
     id_base: usize,
     emit: Emit,
-    cancel: Arc<AtomicBool>,
+    cancel: Arc<Stop>,
 ) {
     // 1) trasforma gli input in lavori (i link Spotify diventano ricerche YouTube)
     let mut jobs: Vec<Job> = Vec::new();
     let mut next = id_base;
-    for line in inputs {
+    for input in inputs {
+        let line = match input {
+            Input::Link(l) => l,
+            // un link Spotify fermato prima di partire va ancora letto
+            Input::Again(j) if spotify::is_spotify(&j.target) => j.target,
+            Input::Again(j) => {
+                jobs.push(Job { id: next, ..*j });
+                next += 1;
+                continue;
+            }
+        };
         if spotify::is_spotify(&line) {
             emit(Event::Log(tr!(
                 format!("Leggo il link Spotify: {line}"),
@@ -111,43 +236,38 @@ pub fn run(
                 }
                 Err(e) => {
                     emit(Event::JobAdded {
-                        id: next,
-                        label: line.clone(),
+                        temp: temp_dir(&cfg.out_dir, &line),
+                        job: Job::link(next, line.clone()),
                     });
                     emit(Event::JobFinished {
                         id: next,
                         ok: false,
                         detail: format!("Spotify: {e:#}"),
+                        files: Vec::new(),
                     });
                     next += 1;
                 }
             }
         } else {
-            jobs.push(Job {
-                id: next,
-                target: line.clone(),
-                label: line,
-                out_name: None,
-                subdir: None,
-                audio_only: false,
-            });
+            jobs.push(Job::link(next, line));
             next += 1;
         }
     }
     for j in &jobs {
         emit(Event::JobAdded {
-            id: j.id,
-            label: j.label.clone(),
+            temp: temp_dir(&cfg.out_dir, &j.target),
+            job: j.clone(),
         });
     }
 
     // 2) esegue i lavori uno alla volta
     for mut job in jobs {
-        if cancel.load(Ordering::Relaxed) {
+        if cancel.hit(job.id) {
             emit(Event::JobFinished {
                 id: job.id,
                 ok: false,
                 detail: tr!("Annullato", "Cancelled").into(),
+                files: Vec::new(),
             });
             continue;
         }
@@ -175,11 +295,12 @@ pub fn run(
                 }
             }
         }
-        let (ok, detail) = run_job(&job, &cfg, &tools, &emit, &cancel);
+        let (ok, detail, files) = run_job(&job, &cfg, &tools, &emit, &cancel);
         emit(Event::JobFinished {
             id: job.id,
             ok,
             detail,
+            files,
         });
     }
     emit(Event::Finished);
@@ -207,12 +328,7 @@ fn looks_like_single_video(url: &str) -> bool {
 /// Chiede a yt-dlp il titolo della playlist a cui appartiene il link.
 /// `None` se il link non è una playlist, o se la richiesta non riesce o va in timeout:
 /// in quel caso i file vanno semplicemente nella cartella scelta.
-fn probe_playlist_title(
-    job: &Job,
-    cfg: &Config,
-    tools: &Toolset,
-    cancel: &AtomicBool,
-) -> Option<String> {
+fn probe_playlist_title(job: &Job, cfg: &Config, tools: &Toolset, cancel: &Stop) -> Option<String> {
     let mut a: Vec<String> = Vec::new();
     add(
         &mut a,
@@ -266,7 +382,7 @@ fn probe_playlist_title(
             Ok(None) => {}
             Err(_) => return None,
         }
-        if cancel.load(Ordering::Relaxed) || started.elapsed() > Duration::from_secs(60) {
+        if cancel.hit(job.id) || started.elapsed() > Duration::from_secs(60) {
             terminate(&mut child);
             let _ = child.wait();
             return None;
@@ -338,6 +454,12 @@ fn build_args(job: &Job, cfg: &Config, tools: &Toolset) -> Vec<String> {
     }
     a.push("-P".into());
     a.push(dir.to_string_lossy().into_owned());
+    // i pezzi stanno in disparte: nella cartella scelta arriva solo il file finito
+    a.push("-P".into());
+    a.push(format!(
+        "temp:{}",
+        temp_dir(&cfg.out_dir, &job.target).to_string_lossy()
+    ));
     a.push("-o".into());
     a.push(match &job.out_name {
         Some(n) => format!("{n}.%(ext)s"),
@@ -491,23 +613,6 @@ fn terminate(child: &mut Child) {
     let _ = child.kill();
 }
 
-fn fmt_speed(bps: f64) -> String {
-    if bps >= 1_048_576.0 {
-        format!("{:.1} MB/s", bps / 1_048_576.0)
-    } else {
-        format!("{:.0} KB/s", bps / 1024.0)
-    }
-}
-
-fn fmt_eta(secs: f64) -> String {
-    let s = secs as u64;
-    if s >= 3600 {
-        format!("{}:{:02}:{:02}", s / 3600, (s % 3600) / 60, s % 60)
-    } else {
-        format!("{}:{:02}", s / 60, s % 60)
-    }
-}
-
 fn num(s: Option<&str>) -> Option<f64> {
     s.and_then(|x| x.trim().parse::<f64>().ok())
 }
@@ -572,8 +677,8 @@ fn run_job(
     cfg: &Config,
     tools: &Toolset,
     emit: &Emit,
-    cancel: &Arc<AtomicBool>,
-) -> (bool, String) {
+    cancel: &Stop,
+) -> (bool, String, Vec<PathBuf>) {
     let args = build_args(job, cfg, tools);
     emit(Event::Log(format!("> {}", job.label)));
 
@@ -591,6 +696,7 @@ fn run_job(
                     format!("impossibile avviare yt-dlp: {e}"),
                     format!("could not start yt-dlp: {e}")
                 ),
+                Vec::new(),
             )
         }
     };
@@ -613,7 +719,7 @@ fn run_job(
     let mut cancelled = false;
 
     loop {
-        if cancel.load(Ordering::Relaxed) {
+        if cancel.hit(job.id) {
             terminate(&mut child);
             cancelled = true;
             break;
@@ -642,19 +748,17 @@ fn run_job(
                     last_pct = (d / t).clamp(0.0, 1.0) as f32;
                 }
             }
-            let mut parts: Vec<String> = Vec::new();
-            if let (Some(i), Some(n)) = (get(6), get(7)) {
-                parts.push(format!("{i}/{n}"));
-            }
-            if let Some(s) = num(get(4)) {
-                parts.push(fmt_speed(s));
-            }
-            if let Some(e) = num(get(5)) {
-                parts.push(tr!(
-                    format!("ancora {}", fmt_eta(e)),
-                    format!("{} left", fmt_eta(e))
-                ));
-            }
+            let now = Progress {
+                detail: match (get(6), get(7)) {
+                    (Some(i), Some(n)) => {
+                        tr!(format!("video {i} di {n}"), format!("video {i} of {n}"))
+                    }
+                    _ => String::new(),
+                },
+                speed: num(get(4)).unwrap_or(0.0),
+                eta: num(get(5)).map(|e| e.max(0.0) as u64),
+                total: total.map(|t| t as u64),
+            };
             if let Some(title) = get(8) {
                 if job.out_name.is_none() && (!title_seen || get(6).is_some()) {
                     title_seen = true;
@@ -667,7 +771,7 @@ fn run_job(
             emit(Event::JobProgress {
                 id: job.id,
                 pct: last_pct,
-                detail: parts.join(" · "),
+                now,
             });
         } else {
             if is_err && line.starts_with("ERROR") {
@@ -682,7 +786,7 @@ fn run_job(
                 emit(Event::JobProgress {
                     id: job.id,
                     pct: last_pct.max(0.99),
-                    detail: "elaborazione…".into(),
+                    now: Progress::note(tr!("elaborazione…", "processing…")),
                 });
             }
             emit(Event::Log(line));
@@ -691,7 +795,8 @@ fn run_job(
 
     let status = child.wait();
     if cancelled {
-        return (false, tr!("Annullato", "Cancelled").into());
+        let files = saved.iter().map(PathBuf::from).collect();
+        return (false, tr!("Annullato", "Cancelled").into(), files);
     }
     let success = status.map(|s| s.success()).unwrap_or(false);
     // volume uniforme: solo per l'audio, e solo se il formato lo permette
@@ -704,12 +809,16 @@ fn run_job(
                 emit(Event::JobProgress {
                     id: job.id,
                     pct: 0.99,
-                    detail: tr!("normalizzo il volume…", "levelling the volume…").into(),
+                    now: Progress::note(tr!("normalizzo il volume…", "levelling the volume…")),
                 });
                 leveled = normalize(bin, &list, cfg, emit);
             }
         }
     }
+    if success {
+        clean_temp(&temp_dir(&cfg.out_dir, &job.target));
+    }
+    let paths: Vec<PathBuf> = saved.iter().map(PathBuf::from).collect();
     match (success, files) {
         (true, _) | (false, 1..) => {
             let name = std::path::Path::new(&last_file)
@@ -729,7 +838,7 @@ fn run_job(
             if leveled {
                 text.push_str(tr!(" · volume normalizzato", " · volume levelled"));
             }
-            (true, text)
+            (true, text, paths)
         }
         _ => (
             false,
@@ -740,6 +849,7 @@ fn run_job(
                 )
                 .into()
             }),
+            paths,
         ),
     }
 }
@@ -752,6 +862,7 @@ mod tests {
         Job {
             id: 0,
             target: target.into(),
+
             label: target.into(),
             out_name: out_name.map(String::from),
             subdir: None,
@@ -770,6 +881,32 @@ mod tests {
 
     fn has_pair(args: &[String], k: &str, v: &str) -> bool {
         args.windows(2).any(|w| w[0] == k && w[1] == v)
+    }
+
+    #[test]
+    fn unfinished_pieces_stay_in_their_own_folder() {
+        let out = std::env::temp_dir().join(format!("dropall-temp-{}", std::process::id()));
+        let cfg = Config {
+            out_dir: out.clone(),
+            ..Config::default()
+        };
+        let t = temp_dir(&out, "https://youtu.be/a");
+        let args = build_args(&job("https://youtu.be/a", None, false), &cfg, &toolset());
+        assert!(has_pair(&args, "-P", &format!("temp:{}", t.display())));
+        // stesso link, stessa cartella (per riprendere); link diverso, cartella diversa
+        assert_eq!(t, temp_dir(&out, "https://youtu.be/a"));
+        assert_ne!(t, temp_dir(&out, "https://youtu.be/b"));
+        let other = temp_dir(&out, "https://youtu.be/b");
+        std::fs::create_dir_all(&t).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        clean_temp(&t);
+        assert!(!t.exists() && other.exists());
+        clean_temp(&other);
+        assert!(!other.parent().unwrap().exists());
+        // una cartella qualsiasi dell'utente non si tocca
+        clean_temp(&out);
+        assert!(out.exists());
+        let _ = std::fs::remove_dir_all(&out);
     }
 
     #[test]
@@ -926,12 +1063,12 @@ mod tests {
             }
         });
         run(
-            vec![url],
+            vec![Input::Link(url)],
             cfg,
             tools,
             0,
             emit,
-            Arc::new(AtomicBool::new(false)),
+            Arc::new(Stop::default()),
         );
         let folder = out.join(sanitize(&title));
         let mut names: Vec<String> = std::fs::read_dir(&folder)
@@ -1031,14 +1168,14 @@ mod tests {
         let emit: Emit = Arc::new(move |e| {
             ev.lock().unwrap().push(match e {
                 Event::Log(l) => format!("log: {l}"),
-                Event::JobAdded { label, .. } => format!("added: {label}"),
+                Event::JobAdded { job, .. } => format!("added: {}", job.label),
                 Event::JobLabel { label, .. } => format!("label: {label}"),
-                Event::JobProgress { pct, detail, .. } => format!("progress: {pct:.2} {detail}"),
+                Event::JobProgress { pct, now, .. } => format!("progress: {pct:.2} {now:?}"),
                 Event::JobFinished { ok, detail, .. } => format!("finished: {ok} {detail}"),
                 Event::Finished => "done".into(),
             })
         });
-        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel = Arc::new(Stop::default());
         let cancel_after = std::env::var("DROPALL_CANCEL_AFTER_MS")
             .ok()
             .and_then(|v| v.parse::<u64>().ok());
@@ -1046,10 +1183,10 @@ mod tests {
             let c = cancel.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_millis(ms));
-                c.store(true, Ordering::Relaxed);
+                c.all.store(true, Ordering::Relaxed);
             });
         }
-        run(vec![url], cfg, tools, 0, emit, cancel);
+        run(vec![Input::Link(url)], cfg, tools, 0, emit, cancel);
         let ev = events.lock().unwrap();
         println!("{}", ev.join("\n"));
         if cancel_after.is_some() {
@@ -1057,6 +1194,14 @@ mod tests {
                 ev.iter()
                     .any(|e| *e == format!("finished: false {}", tr!("Annullato", "Cancelled"))),
                 "annullamento non riconosciuto"
+            );
+            // il pezzo scaricato sta in disparte, mai nella cartella accanto ai file finiti
+            let names: Vec<_> = out.read_dir().unwrap().map(|e| e.unwrap().path()).collect();
+            assert!(
+                names
+                    .iter()
+                    .all(|p| p.extension().is_some_and(|e| e == crate::dm::PARTIAL_EXT)),
+                "{names:?}"
             );
             return;
         }

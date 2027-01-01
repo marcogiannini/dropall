@@ -2,9 +2,11 @@
 //! Interfaccia delle funzioni di contorno: barra dei comandi (Ctrl+K), scorciatoie (F1),
 //! ricerca nell'elenco (Ctrl+F), importa/esporta, file di una pagina web, azione a fine download
 //! e le opzioni di rete e sistema.
-use super::home::Page;
+use super::home::{Page, Section};
+use super::list::Act;
 use super::{card, App};
 use crate::dm::{self, State};
+use crate::downloader::{temp_dir, Input, Job};
 use crate::extras::{self, AfterAll, SiteFile};
 use crate::tr;
 use eframe::egui::{self, RichText};
@@ -69,9 +71,9 @@ const COMMANDS: [Cmd; 23] = [
 
 fn cmd_label(c: Cmd) -> &'static str {
     match c {
-        Cmd::GoDownload => tr!("Vai a Scarica", "Go to Download"),
-        Cmd::GoQueues => tr!("Vai a Code", "Go to Queues"),
-        Cmd::GoTorrent => tr!("Vai a Torrent", "Go to Torrent"),
+        Cmd::GoDownload => tr!("Vai ai download", "Go to Downloads"),
+        Cmd::GoQueues => tr!("Vai a Code e orari", "Go to Queues & schedule"),
+        Cmd::GoTorrent => tr!("Impostazioni dei torrent", "Torrent settings"),
         Cmd::GoSettings => tr!("Vai a Impostazioni", "Go to Settings"),
         Cmd::PauseAll => tr!("Metti in pausa tutti i download", "Pause all downloads"),
         Cmd::ResumeAll => tr!("Riprendi tutti i download", "Resume all downloads"),
@@ -236,6 +238,13 @@ pub struct PreviewUi {
     state: PreviewState,
 }
 
+impl ExtraUi {
+    /// Una finestra è aperta sopra l'elenco: i tasti dell'elenco non devono agire.
+    pub(super) fn blocking(&self) -> bool {
+        self.palette || self.shortcuts || self.confirm_clear || self.multi.is_some()
+    }
+}
+
 impl App {
     /// Scorciatoie globali: Ctrl+K, F1, Ctrl+F.
     pub(super) fn extra_shortcuts(&mut self, ctx: &egui::Context) {
@@ -257,22 +266,10 @@ impl App {
         match c {
             Cmd::GoDownload => self.go_to(ctx, Page::Download),
             Cmd::GoQueues => self.go_to(ctx, Page::Queues),
-            Cmd::GoTorrent => self.go_to(ctx, Page::Torrent),
+            Cmd::GoTorrent => self.go_to_section(ctx, Section::Torrent),
             Cmd::GoSettings => self.go_to(ctx, Page::Settings),
-            Cmd::PauseAll => {
-                for it in self.dm.snapshot().items {
-                    if matches!(it.state, State::Downloading | State::Queued) {
-                        self.dm.pause(it.id);
-                    }
-                }
-            }
-            Cmd::ResumeAll => {
-                for it in self.dm.snapshot().items {
-                    if it.state == State::Paused {
-                        self.dm.resume(it.id);
-                    }
-                }
-            }
+            Cmd::PauseAll => self.act_all(ctx, Act::Pause),
+            Cmd::ResumeAll => self.act_all(ctx, Act::Resume),
             Cmd::ClearFinished => self.dm.clear_finished(),
             Cmd::ClearHistory => {
                 self.go_to(ctx, Page::Download);
@@ -283,7 +280,7 @@ impl App {
                 self.ex.find_focus = true;
             }
             Cmd::Paste => {
-                self.go_to(ctx, Page::Download);
+                self.open_add(ctx);
                 self.ex.paste_pending = true;
             }
             Cmd::Import => self.import_list(ctx),
@@ -372,11 +369,7 @@ impl App {
             Ok(t) => {
                 let lines = extras::parse_list(&t);
                 if !lines.is_empty() {
-                    if !self.home.input.is_empty() && !self.home.input.ends_with('\n') {
-                        self.home.input.push('\n');
-                    }
-                    self.home.input.push_str(&lines.join("\n"));
-                    self.go_to(ctx, Page::Download);
+                    self.offer_links(ctx, &lines.join("\n"));
                 }
             }
             Err(e) => self.sr_say(&format!(
@@ -404,21 +397,8 @@ impl App {
     // ------------------------------------------------------------ widget velocità
 
     fn total_speed(&self) -> (f64, usize) {
-        let mut total = 0.0;
-        let mut n = 0;
-        for i in self.dm.snapshot().items {
-            if i.state == State::Downloading {
-                total += i.speed;
-                n += 1;
-            }
-        }
-        for t in self.hub.snapshot() {
-            if t.state == crate::torrent::TState::Downloading {
-                total += t.down_rate as f64;
-                n += 1;
-            }
-        }
-        (total, n)
+        let g = self.active_glance();
+        (g.iter().map(|g| g.speed).sum(), g.len())
     }
 
     /// Piccola finestra sempre in primo piano con la velocità e il grafico.
@@ -575,7 +555,7 @@ impl App {
             format!("Controllo i video nuovi di «{}»", s.name),
             format!("Checking new videos of “{}”", s.name)
         ));
-        self.begin_batch(ctx, vec![s.url], cfg);
+        self.begin_batch(ctx, vec![Input::Link(s.url)], cfg);
     }
 
     pub(super) fn subscriptions_card(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -695,18 +675,25 @@ impl App {
             &mut self.cfg.embed_chapters,
             tr!("Inserisci i capitoli nei video", "Embed chapters in videos"),
         );
-        egui::ComboBox::from_label(tr!("Sottocartella automatica", "Automatic subfolder"))
-            .selected_text(folder_by_label(&self.cfg.folder_by))
-            .show_ui(ui, |ui| {
-                for s in ["none", "channel", "site"] {
-                    if ui
-                        .selectable_label(self.cfg.folder_by == s, folder_by_label(s))
-                        .clicked()
-                    {
-                        self.cfg.folder_by = s.to_string();
-                    }
-                }
-            });
+        super::labeled(
+            ui,
+            tr!("Sottocartella automatica", "Automatic subfolder"),
+            |ui, id| {
+                egui::ComboBox::from_id_salt(id)
+                    .selected_text(folder_by_label(&self.cfg.folder_by))
+                    .show_ui(ui, |ui| {
+                        for s in ["none", "channel", "site"] {
+                            if ui
+                                .selectable_label(self.cfg.folder_by == s, folder_by_label(s))
+                                .clicked()
+                            {
+                                self.cfg.folder_by = s.to_string();
+                            }
+                        }
+                    })
+                    .response
+            },
+        );
     }
 
     // ------------------------------------------------------------ file di un torrent
@@ -977,19 +964,43 @@ impl App {
 
     // ------------------------------------------------------------ cronologia
 
-    /// Salva i video finiti, perché restino alla prossima apertura.
+    /// Salva l'elenco dei video, perché resti alla prossima apertura.
     pub(super) fn save_history(&self) {
         use super::home::Class;
-        let items: Vec<extras::HistJob> = self
+        // ciò che non è finito si ritrova in pausa alla prossima apertura
+        let mut items: Vec<extras::HistJob> = self
             .jobs
             .iter()
-            .filter(|j| matches!(super::job_class(j.state), Class::Done | Class::Failed))
-            .map(|j| extras::HistJob {
-                label: j.label.clone(),
-                ok: super::job_class(j.state) == Class::Done,
-                detail: j.detail.clone(),
+            .map(|j| {
+                let c = super::job_class(j.state);
+                extras::HistJob {
+                    label: j.label.clone(),
+                    ok: c == Class::Done,
+                    detail: j.detail.clone(),
+                    paused: !matches!(c, Class::Done | Class::Failed),
+                    job: j.job.clone(),
+                    files: j.files.clone(),
+                    temp: j.temp.clone(),
+                }
             })
             .collect();
+        for (inputs, cfg) in &self.media_queue {
+            for i in inputs {
+                let job = match i {
+                    Input::Link(l) => Job::link(0, l.clone()),
+                    Input::Again(j) => (**j).clone(),
+                };
+                items.push(extras::HistJob {
+                    label: job.label.clone(),
+                    ok: false,
+                    detail: String::new(),
+                    paused: true,
+                    temp: temp_dir(&cfg.out_dir, &job.target),
+                    job: Some(job),
+                    files: Vec::new(),
+                });
+            }
+        }
         extras::save_history(&items);
     }
 
@@ -1117,11 +1128,7 @@ impl App {
                 });
             });
         if take {
-            if !self.home.input.is_empty() && !self.home.input.ends_with('\n') {
-                self.home.input.push('\n');
-            }
-            self.home.input.push_str(&link);
-            self.go_to(ctx, Page::Download);
+            self.offer_links(ctx, &link);
         }
         if take || drop {
             self.ex.clip_offer = None;
@@ -1418,12 +1425,8 @@ impl App {
             add = true;
         }
         if add {
-            if !self.home.input.is_empty() && !self.home.input.ends_with('\n') {
-                self.home.input.push('\n');
-            }
-            self.home.input.push_str(&url);
             self.ex.preview = None;
-            self.go_to(ctx, Page::Download);
+            self.offer_links(ctx, &url);
         }
     }
 
@@ -1476,21 +1479,31 @@ impl App {
         card(ui, |ui| {
             let weak = ui.visuals().weak_text_color();
             ui.label(RichText::new(tr!("Comodità", "Conveniences")).strong());
-            egui::ComboBox::from_label(tr!(
-                "Nome dei file di video e musica",
-                "Name of video and music files"
-            ))
-            .selected_text(extras::name_style_label(&self.cfg.name_style))
-            .show_ui(ui, |ui| {
-                for s in extras::NAME_STYLES {
-                    if ui
-                        .selectable_label(self.cfg.name_style == s, extras::name_style_label(s))
-                        .clicked()
-                    {
-                        self.cfg.name_style = s.to_string();
-                    }
-                }
-            });
+            super::labeled(
+                ui,
+                tr!(
+                    "Nome dei file di video e musica",
+                    "Name of video and music files"
+                ),
+                |ui, id| {
+                    egui::ComboBox::from_id_salt(id)
+                        .selected_text(extras::name_style_label(&self.cfg.name_style))
+                        .show_ui(ui, |ui| {
+                            for s in extras::NAME_STYLES {
+                                if ui
+                                    .selectable_label(
+                                        self.cfg.name_style == s,
+                                        extras::name_style_label(s),
+                                    )
+                                    .clicked()
+                                {
+                                    self.cfg.name_style = s.to_string();
+                                }
+                            }
+                        })
+                        .response
+                },
+            );
             ui.horizontal_wrapped(|ui| {
                 ui.label(tr!("File scaricati insieme", "Files downloaded together"));
                 ui.add(egui::DragValue::new(&mut self.cfg.dm_parallel).range(1..=dm::MAX_PARALLEL))
@@ -1502,21 +1515,25 @@ impl App {
                         )
                     });
             });
-            egui::ComboBox::from_label(tr!(
-                "Quando aggiungi più file",
-                "When you add several files"
-            ))
-            .selected_text(multi_label(&self.cfg.multi_choice))
-            .show_ui(ui, |ui| {
-                for s in ["ask", "all", "first", "limit"] {
-                    if ui
-                        .selectable_label(self.cfg.multi_choice == s, multi_label(s))
-                        .clicked()
-                    {
-                        self.cfg.multi_choice = s.to_string();
-                    }
-                }
-            });
+            super::labeled(
+                ui,
+                tr!("Quando aggiungi più file", "When you add several files"),
+                |ui, id| {
+                    egui::ComboBox::from_id_salt(id)
+                        .selected_text(multi_label(&self.cfg.multi_choice))
+                        .show_ui(ui, |ui| {
+                            for s in ["ask", "all", "first", "limit"] {
+                                if ui
+                                    .selectable_label(self.cfg.multi_choice == s, multi_label(s))
+                                    .clicked()
+                                {
+                                    self.cfg.multi_choice = s.to_string();
+                                }
+                            }
+                        })
+                        .response
+                },
+            );
             self.media_options_ui(ui);
             ui.checkbox(
                 &mut self.cfg.separate_windows,
@@ -1586,8 +1603,8 @@ impl App {
                 });
                 ui.label(
                     RichText::new(tr!(
-                        "Fuori dalla fascia vale il limite generale della scheda «Velocità».",
-                        "Outside the window the general limit from the “Speed” card applies."
+                        "Fuori dalla fascia vale il limite generale qui sopra.",
+                        "Outside the window the general limit above applies."
                     ))
                     .small()
                     .color(weak),
@@ -1751,7 +1768,7 @@ impl App {
             super::job_class(j.state) != Class::Done && super::job_class(j.state) != Class::Failed
         });
         for t in self.hub.snapshot() {
-            if matches!(super::home::tor_class(t.state), Class::Done | Class::Failed) {
+            if matches!(super::home::tor_class(&t), Class::Done | Class::Failed) {
                 self.hub.remove(&t.hash, false);
             }
         }
@@ -1776,7 +1793,7 @@ impl App {
             .hub
             .snapshot()
             .iter()
-            .filter(|t| matches!(super::home::tor_class(t.state), Class::Done | Class::Failed))
+            .filter(|t| matches!(super::home::tor_class(t), Class::Done | Class::Failed))
             .count();
         dm + jobs + tors
     }
@@ -1919,19 +1936,57 @@ impl App {
         if !self.ex.shortcuts {
             return;
         }
-        let rows: [(&str, &str); 11] = [
+        let rows: [(&str, &str); 15] = [
             (
-                "Ctrl+1 … Ctrl+4",
+                "Ctrl+N, Ctrl+V",
                 tr!(
-                    "Scarica, Code, Torrent, Impostazioni",
-                    "Download, Queues, Torrent, Settings"
+                    "Aggiungi un download, incolla un link",
+                    "Add a download, paste a link"
                 ),
             ),
-            ("Ctrl+Invio", tr!("Scarica", "Download")),
+            (
+                tr!("Ctrl+Invio", "Ctrl+Enter"),
+                tr!(
+                    "Scarica (in «Aggiungi download»)",
+                    "Download (in “Add download”)"
+                ),
+            ),
+            (
+                tr!("Spazio", "Space"),
+                tr!(
+                    "Pausa o ripresa dei download scelti",
+                    "Pause or resume the chosen downloads"
+                ),
+            ),
+            (
+                tr!("Invio", "Enter"),
+                tr!("Apri il file scelto", "Open the chosen file"),
+            ),
+            (
+                tr!("Canc", "Del"),
+                tr!("Elimina i download scelti", "Remove the chosen downloads"),
+            ),
+            (
+                tr!(
+                    "Ctrl+A, Ctrl+clic, Maiusc+clic",
+                    "Ctrl+A, Ctrl+click, Shift+click"
+                ),
+                tr!("Scegli più download", "Choose several downloads"),
+            ),
+            (
+                "Ctrl+1, 2, 3",
+                tr!(
+                    "Download, Code e orari, Impostazioni",
+                    "Downloads, Queues & schedule, Settings"
+                ),
+            ),
             ("Ctrl+K", tr!("Barra dei comandi", "Command bar")),
             ("Ctrl+F", tr!("Cerca nell'elenco", "Search the list")),
             (
-                "↑ ↓ Pag↑ Pag↓ Inizio Fine",
+                tr!(
+                    "Frecce, Pag su/giù, Inizio, Fine",
+                    "Arrows, Page Up/Down, Home, End"
+                ),
                 tr!(
                     "Scegli un download nell'elenco",
                     "Choose a download in the list"
@@ -1950,14 +2005,7 @@ impl App {
                 tr!("Passa da un comando all'altro", "Move between controls"),
             ),
             (
-                "Invio o Spazio",
-                tr!(
-                    "Scegli la voce o premi il pulsante",
-                    "Choose the item or press the button"
-                ),
-            ),
-            (
-                "Frecce",
+                tr!("Frecce nei menu", "Arrows in menus"),
                 tr!(
                     "Muoviti nei menu e nella barra dei comandi",
                     "Move in menus and the command bar"
@@ -2213,13 +2261,16 @@ impl App {
                     .find(|(v, _)| *v == self.cfg.proxy_mode)
                     .map(|(_, l)| *l)
                     .unwrap_or(modes[0].1);
-                egui::ComboBox::from_label(tr!("Proxy", "Proxy"))
-                    .selected_text(cur)
-                    .show_ui(ui, |ui| {
-                        for (v, l) in modes {
-                            ui.selectable_value(&mut self.cfg.proxy_mode, v.to_string(), l);
-                        }
-                    });
+                super::labeled(ui, tr!("Proxy", "Proxy"), |ui, id| {
+                    egui::ComboBox::from_id_salt(id)
+                        .selected_text(cur)
+                        .show_ui(ui, |ui| {
+                            for (v, l) in modes {
+                                ui.selectable_value(&mut self.cfg.proxy_mode, v.to_string(), l);
+                            }
+                        })
+                        .response
+                });
                 if self.cfg.proxy_mode == "custom" {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.cfg.proxy_url)
@@ -2250,21 +2301,28 @@ impl App {
                 }
             }
             ui.horizontal(|ui| {
-                egui::ComboBox::from_label(tr!(
-                    "Quando finiscono tutti i download",
-                    "When all downloads finish"
-                ))
-                .selected_text(self.ex.after_all.label())
-                .show_ui(ui, |ui| {
-                    for a in AfterAll::ALL {
-                        if ui
-                            .selectable_label(self.ex.after_all == a, a.label())
-                            .clicked()
-                        {
-                            self.set_after_all(a);
-                        }
-                    }
-                });
+                super::labeled(
+                    ui,
+                    tr!(
+                        "Quando finiscono tutti i download",
+                        "When all downloads finish"
+                    ),
+                    |ui, id| {
+                        egui::ComboBox::from_id_salt(id)
+                            .selected_text(self.ex.after_all.label())
+                            .show_ui(ui, |ui| {
+                                for a in AfterAll::ALL {
+                                    if ui
+                                        .selectable_label(self.ex.after_all == a, a.label())
+                                        .clicked()
+                                    {
+                                        self.set_after_all(a);
+                                    }
+                                }
+                            })
+                            .response
+                    },
+                );
             });
             ui.label(
                 RichText::new(tr!(
@@ -2290,16 +2348,7 @@ impl App {
             }
             ui.horizontal_wrapped(|ui| {
                 let ctx = ui.ctx().clone();
-                for c in [
-                    Cmd::SiteFiles,
-                    Cmd::Preview,
-                    Cmd::Import,
-                    Cmd::Export,
-                    Cmd::ExportSettings,
-                    Cmd::ImportSettings,
-                    Cmd::Shortcuts,
-                    Cmd::Report,
-                ] {
+                for c in [Cmd::ExportSettings, Cmd::ImportSettings] {
                     if ui.button(cmd_label(c)).clicked() {
                         self.run_cmd(&ctx, c);
                     }

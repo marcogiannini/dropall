@@ -373,7 +373,7 @@ mod tests {
             c.starts_with("Dropall — one app to download everything"),
             "{c}"
         );
-        assert!(c.contains("- A real download manager"), "{c}");
+        assert!(c.contains("- Redesigned interface"), "{c}");
         assert!(!c.contains("\n\n\n"));
     }
 

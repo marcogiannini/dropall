@@ -207,7 +207,7 @@ fn multi_connection_download_is_correct_and_parallel() {
         .unwrap()
         .file_name()
         .to_string_lossy()
-        .ends_with(".part")));
+        .ends_with(PARTIAL_EXT)));
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -721,5 +721,35 @@ fn several_files_download_together_when_asked() {
         srv.max_active.load(Ordering::SeqCst)
     );
     wait_for(&m, "coda ferma", 10, |s| !s.queues[0].running);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn incomplete_files_have_their_own_extension() {
+    let data = body(3 * 1024 * 1024);
+    let srv = serve(Cfg {
+        body: data.clone(),
+        ranges: true,
+        per_conn_bps: 512 * 1024,
+        disposition: None,
+    });
+    let dir = temp_dir("partial-name");
+    let m = Manager::new(None, || {});
+    let q = m.snapshot().queues[0].id;
+    // un avanzo con lo stesso nome non viene sovrascritto
+    fs::write(dir.join("big.bin.dropall"), b"altro").unwrap();
+    m.add(&format!("{}/big.bin", srv.base), &dir, q, 2);
+    m.start_queue(q);
+    let s = wait_for(&m, "inizio", 20, |s| s.items[0].downloaded > 0);
+    assert_eq!(s.items[0].part_name, "big (1).bin.dropall");
+    assert!(dir.join("big (1).bin.dropall").exists());
+    assert!(!dir.join("big.bin").exists(), "sembrerebbe già finito");
+    let s = wait_for(&m, "fine", 60, all_done);
+    assert_eq!(
+        s.items[0].final_path.as_deref(),
+        Some(dir.join("big.bin").as_path())
+    );
+    assert_eq!(fs::read(dir.join("big.bin")).unwrap(), *data);
+    assert!(!dir.join("big (1).bin.dropall").exists());
     let _ = fs::remove_dir_all(&dir);
 }

@@ -2,24 +2,26 @@
 //! Interfaccia grafica (egui).
 use crate::config::{Config, Mode};
 use crate::dm;
-use crate::downloader::{self, Emit, Event, Toolset};
+use crate::downloader::{self, Emit, Event, Input, Progress, Stop, Toolset};
 use crate::extras;
 use crate::selfupdate::{self, Release};
 use crate::tools;
 use crate::tr;
 use eframe::egui::{self, Color32, RichText};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::thread;
 
+mod add;
 mod dm_tab;
 mod extras_ui;
 mod home;
+mod icons;
 mod legal;
+mod list;
 mod shell;
-mod table;
 mod titlebar;
 mod torrent_tab;
 mod whatsnew;
@@ -38,14 +40,16 @@ const OK: Color32 = Color32::from_rgb(64, 185, 120);
 const ERR: Color32 = Color32::from_rgb(235, 87, 87);
 const WARN: Color32 = Color32::from_rgb(240, 205, 70);
 /// Sfondo delle schede (riquadri) sopra il fondo scuro.
-const CARD_BG: Color32 = Color32::from_rgb(26, 26, 26);
+const CARD_BG: Color32 = Color32::from_rgb(38, 38, 41);
 /// sfondo della barra laterale e delle tabelle
-const SIDE_BG: Color32 = Color32::from_rgb(18, 18, 18);
+const SIDE_BG: Color32 = Color32::from_rgb(24, 24, 26);
+/// sfondo della barra dei comandi in alto
+const BAR_BG: Color32 = Color32::from_rgb(40, 40, 44);
 /// linee sottili tra righe e riquadri
-const LINE: Color32 = Color32::from_rgb(46, 46, 46);
+const LINE: Color32 = Color32::from_rgb(62, 62, 67);
 /// Pulsante principale non attivo: grigio scuro con testo leggibile (oltre 4,5:1).
-const DISABLED_FILL: Color32 = Color32::from_rgb(38, 38, 38);
-const DISABLED_TEXT: Color32 = Color32::from_rgb(158, 158, 158);
+const DISABLED_FILL: Color32 = Color32::from_rgb(54, 54, 58);
+const DISABLED_TEXT: Color32 = Color32::from_rgb(176, 176, 180);
 
 const VIDEO_FORMATS: [(&str, &str); 3] = [("mp4", "MP4"), ("mkv", "MKV"), ("webm", "WebM")];
 const HEIGHTS: [(u32, &str); 7] = [
@@ -107,6 +111,8 @@ enum Msg {
 enum JobState {
     Waiting,
     Running,
+    /// fermato dall'utente: si riprende da dove era rimasto
+    Paused,
     Done,
     Failed,
 }
@@ -116,6 +122,7 @@ fn job_class(s: JobState) -> home::Class {
     match s {
         JobState::Waiting => home::Class::Queued,
         JobState::Running => home::Class::Active,
+        JobState::Paused => home::Class::Paused,
         JobState::Done => home::Class::Done,
         JobState::Failed => home::Class::Failed,
     }
@@ -127,6 +134,24 @@ struct JobUi {
     pct: f32,
     detail: String,
     state: JobState,
+    now: Progress,
+    files: Vec<PathBuf>,
+    /// quello che serve per riprenderlo, con le opzioni scelte allora
+    job: Option<downloader::Job>,
+    opts: Option<Config>,
+    /// cartella dei pezzi non ancora completi
+    temp: PathBuf,
+}
+
+impl JobUi {
+    /// Cartella di destinazione: i pezzi stanno in «<cartella>/Incompleti.dropall/<codice>».
+    fn out_dir(&self) -> PathBuf {
+        self.temp
+            .ancestors()
+            .nth(2)
+            .map(|p| p.to_path_buf())
+            .unwrap_or_default()
+    }
 }
 
 enum UpdateUi {
@@ -216,6 +241,7 @@ pub struct App {
     /// impostazioni come testo, per accorgersi di una modifica e salvarla
     cfg_sig: String,
     home: home::HomeUi,
+    list: list::ListUi,
     dm: dm::Manager,
     dm_ui: dm_tab::DmUi,
     /// ultime impostazioni del download manager salvate su disco
@@ -257,10 +283,10 @@ pub struct App {
     next_id: usize,
     running: bool,
     /// elenchi di video e musica in attesa che finisca quello in corso, con le opzioni di ciascuno
-    media_queue: std::collections::VecDeque<(Vec<String>, Config)>,
-    /// riga della coda da togliere (la lista si disegna con &self)
-    unqueue: std::cell::Cell<Option<usize>>,
-    cancel: Arc<AtomicBool>,
+    media_queue: std::collections::VecDeque<(Vec<Input>, Config)>,
+    /// opzioni dell'elenco in corso
+    batch_cfg: Option<Config>,
+    cancel: Arc<Stop>,
     log: Vec<String>,
     update: UpdateUi,
     /// ultimo esito del controllo aggiornamenti, sempre visibile in fondo alla finestra
@@ -311,6 +337,7 @@ impl App {
         hub.set_limits(cfg.speed_limit_kbps, cfg.torrent_up_kbps);
         let mut app = Self {
             home: home::HomeUi::default(),
+            list: list::ListUi::default(),
             dm,
             dm_ui: dm_tab::DmUi::new(cfg.speed_limit_kbps),
             dm_saved: (
@@ -354,8 +381,8 @@ impl App {
             next_id: 0,
             running: false,
             media_queue: std::collections::VecDeque::new(),
-            unqueue: std::cell::Cell::new(None),
-            cancel: Arc::new(AtomicBool::new(false)),
+            batch_cfg: None,
+            cancel: Arc::new(Stop::default()),
             log: Vec::new(),
             update: UpdateUi::None,
             update_status: String::new(),
@@ -375,9 +402,19 @@ impl App {
                 detail: h.detail,
                 state: if h.ok {
                     JobState::Done
+                } else if h.paused {
+                    JobState::Paused
                 } else {
                     JobState::Failed
                 },
+                now: Progress {
+                    total: size_of(&h.files),
+                    ..Progress::default()
+                },
+                files: h.files,
+                job: h.job,
+                opts: None,
+                temp: h.temp,
             });
             app.next_id += 1;
         }
@@ -524,11 +561,9 @@ impl App {
     }
 
     fn start_download(&mut self, ctx: &egui::Context) {
-        let inputs: Vec<String> = self
-            .input
-            .lines()
-            .map(|l| l.trim().to_string())
-            .filter(|l| !l.is_empty())
+        let inputs: Vec<Input> = home::lines_of(&self.input)
+            .into_iter()
+            .map(Input::Link)
             .collect();
         if inputs.is_empty() {
             return;
@@ -541,6 +576,10 @@ impl App {
             return;
         }
         let cfg = self.dl.clone();
+        self.enqueue_batch(ctx, inputs, cfg);
+    }
+
+    fn enqueue_batch(&mut self, ctx: &egui::Context, inputs: Vec<Input>, cfg: Config) {
         if self.running {
             // un altro elenco è in corso: questo parte appena finisce
             self.media_queue.push_back((inputs, cfg));
@@ -549,15 +588,97 @@ impl App {
         self.begin_batch(ctx, inputs, cfg);
     }
 
+    /// Ferma un video o un brano: resta in elenco, in pausa.
+    fn pause_job(&mut self, id: usize) {
+        if let Some(j) = self.jobs.iter_mut().find(|j| j.id == id) {
+            if matches!(j.state, JobState::Waiting | JobState::Running) {
+                self.cancel.stop(id);
+                j.state = JobState::Paused;
+                j.detail.clear();
+            }
+        }
+        self.save_history();
+    }
+
+    /// Riprende (o riprova) un video o un brano: yt-dlp continua dai pezzi già scaricati.
+    fn resume_job(&mut self, ctx: &egui::Context, id: usize) {
+        let Some(n) = self.jobs.iter().position(|j| j.id == id) else {
+            return;
+        };
+        if self.jobs[n].job.is_none() {
+            // cronologia di una versione precedente: il link non era salvato
+            self.notice(tr!(
+                "Di questo download non è rimasto il link: aggiungilo di nuovo.",
+                "The link of this download was not kept: add it again."
+            ));
+            return;
+        }
+        let j = self.jobs.remove(n);
+        let mut cfg = j.opts.clone().unwrap_or_else(|| self.cfg.clone());
+        if j.temp != PathBuf::new() {
+            cfg.out_dir = j.out_dir();
+        }
+        if let Some(job) = j.job {
+            self.enqueue_batch(ctx, vec![Input::Again(Box::new(job))], cfg);
+        }
+    }
+
+    fn remove_job(&mut self, id: usize, delete_files: bool) {
+        let Some(n) = self.jobs.iter().position(|j| j.id == id) else {
+            return;
+        };
+        self.cancel.stop(id);
+        let j = self.jobs.remove(n);
+        if delete_files {
+            for f in &j.files {
+                let _ = std::fs::remove_file(f);
+            }
+        }
+        let same = self.jobs.iter().any(|o| o.temp == j.temp);
+        if j.state != JobState::Done && !same {
+            // yt-dlp ci mette un attimo a fermarsi: la pulizia aspetta
+            thread::spawn(move || {
+                if j.state != JobState::Failed {
+                    thread::sleep(std::time::Duration::from_millis(900));
+                }
+                downloader::clean_temp(&j.temp);
+            });
+        }
+        self.save_history();
+    }
+
+    /// Mette in elenco, in pausa, qualcosa che non era ancora partito.
+    fn add_paused(&mut self, input: Input, cfg: Config) {
+        let id = self.next_id;
+        self.next_id += 1;
+        let job = match input {
+            Input::Link(l) => downloader::Job::link(id, l),
+            Input::Again(j) => *j,
+        };
+        self.jobs.push(JobUi {
+            id,
+            label: job.label.clone(),
+            pct: 0.0,
+            detail: String::new(),
+            state: JobState::Paused,
+            now: Progress::default(),
+            files: Vec::new(),
+            temp: downloader::temp_dir(&cfg.out_dir, &job.target),
+            job: Some(job),
+            opts: Some(cfg),
+        });
+    }
+
     /// Avvia un elenco di video e musica con le sue opzioni.
-    fn begin_batch(&mut self, ctx: &egui::Context, inputs: Vec<String>, cfg: Config) {
+    fn begin_batch(&mut self, ctx: &egui::Context, inputs: Vec<Input>, cfg: Config) {
         // i video già finiti restano nella cronologia
         self.jobs
-            .retain(|j| matches!(j.state, JobState::Done | JobState::Failed));
+            .retain(|j| !matches!(j.state, JobState::Waiting | JobState::Running));
         let mut cfg = cfg;
         cfg.speed_limit_kbps = self.effective_limit();
         self.running = true;
-        self.cancel.store(false, Ordering::Relaxed);
+        self.cancel = Arc::new(Stop::default());
+        self.batch_cfg = Some(cfg.clone());
 
         let toolset = Toolset {
             ytdlp: tools::ytdlp_path(),
@@ -569,23 +690,6 @@ impl App {
         let emit: Emit = Arc::new(move |e| send(Msg::Dl(e)));
         let (cancel, base) = (self.cancel.clone(), self.next_id);
         thread::spawn(move || downloader::run(inputs, cfg, toolset, base, emit, cancel));
-    }
-
-    fn pick_folder(&self, ctx: &egui::Context) {
-        let send = self.sender(ctx);
-        let start = self.dl.out_dir.clone();
-        thread::spawn(move || {
-            if let Some(p) = rfd::FileDialog::new()
-                .set_title(tr!(
-                    "Scegli la cartella di download",
-                    "Choose the download folder"
-                ))
-                .set_directory(start)
-                .pick_folder()
-            {
-                send(Msg::Folder(p));
-            }
-        });
     }
 
     fn handle(&mut self, msg: Msg, ctx: &egui::Context) {
@@ -688,33 +792,60 @@ impl App {
                         self.log.drain(..500);
                     }
                 }
-                Event::JobAdded { id, label } => {
-                    self.next_id = self.next_id.max(id + 1);
+                Event::JobAdded { job, temp } => {
+                    self.next_id = self.next_id.max(job.id + 1);
                     self.jobs.push(JobUi {
-                        id,
-                        label,
+                        id: job.id,
+                        label: job.label.clone(),
                         pct: 0.0,
                         detail: String::new(),
                         state: JobState::Waiting,
+                        now: Progress::default(),
+                        files: Vec::new(),
+                        job: Some(job),
+                        opts: self.batch_cfg.clone(),
+                        temp,
                     });
+                    self.save_history();
                 }
                 Event::JobLabel { id, label } => {
                     if let Some(j) = self.jobs.iter_mut().find(|j| j.id == id) {
+                        if let Some(job) = &mut j.job {
+                            job.label = label.clone();
+                        }
                         j.label = label;
                     }
                 }
-                Event::JobProgress { id, pct, detail } => {
-                    if let Some(j) = self.jobs.iter_mut().find(|j| j.id == id) {
+                Event::JobProgress { id, pct, mut now } => {
+                    if let Some(j) = self
+                        .jobs
+                        .iter_mut()
+                        .find(|j| j.id == id && j.state != JobState::Paused)
+                    {
                         j.state = JobState::Running;
                         j.pct = pct;
-                        j.detail = detail;
+                        now.total = now.total.or(j.now.total);
+                        j.now = now;
                     }
                 }
-                Event::JobFinished { id, ok, detail } => {
+                Event::JobFinished {
+                    id,
+                    ok,
+                    detail,
+                    files,
+                } => {
                     if let Some(j) = self.jobs.iter_mut().find(|j| j.id == id) {
-                        j.state = if ok { JobState::Done } else { JobState::Failed };
-                        j.pct = if ok { 1.0 } else { j.pct };
-                        j.detail = detail;
+                        if ok {
+                            j.state = JobState::Done;
+                            j.pct = 1.0;
+                            j.now.total = size_of(&files);
+                        } else if j.state != JobState::Paused {
+                            j.state = JobState::Failed;
+                        }
+                        j.files = files;
+                        if j.state != JobState::Paused {
+                            j.detail = detail;
+                        }
                     }
                     self.save_history();
                 }
@@ -733,6 +864,12 @@ impl eframe::App for App {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         // ferma i download del manager e salva lo stato: alla prossima apertura si riprende da lì
         self.cfg.save();
+        self.save_history();
+        if self.running {
+            // yt-dlp si ferma da solo appena lo vede: gli si lascia il tempo
+            self.cancel.all.store(true, Ordering::Relaxed);
+            thread::sleep(std::time::Duration::from_millis(500));
+        }
         self.dm.shutdown();
         self.hub.shutdown();
     }
@@ -740,11 +877,6 @@ impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         while let Ok(m) = self.rx.try_recv() {
             self.handle(m, ctx);
-        }
-        if let Some(n) = self.unqueue.take() {
-            if n < self.media_queue.len() {
-                self.media_queue.remove(n);
-            }
         }
         self.poll_incoming(ctx);
         self.poll_tray(ctx);
@@ -792,180 +924,160 @@ impl eframe::App for App {
             ctx.request_repaint_after(std::time::Duration::from_millis(500));
         }
         self.title_bar(ui);
-        egui::Panel::left("nav")
-            .exact_size(208.0)
+        self.paste_anywhere(ctx);
+        let all = self.entries();
+        let page = self.home.page;
+        let bar = |fill: Color32, x: i8, y: i8| {
+            egui::Frame::new()
+                .fill(fill)
+                .inner_margin(egui::Margin::symmetric(x, y))
+        };
+        if page == home::Page::Download {
+            egui::Panel::top("toolbar")
+                .exact_size(68.0)
+                .resizable(false)
+                .frame(bar(BAR_BG, 10, 6))
+                .show(ui, |ui| self.toolbar(ui, &all));
+        }
+        egui::Panel::bottom("status")
+            .exact_size(34.0)
             .resizable(false)
-            .show_separator_line(false)
-            .frame(
-                egui::Frame::new()
-                    .fill(SIDE_BG)
-                    .stroke(egui::Stroke::new(1.0, LINE))
-                    .inner_margin(egui::Margin::symmetric(12, 18)),
-            )
-            .show(ui, |ui| self.sidebar(ui));
+            .frame(bar(BAR_BG, 14, 2))
+            .show(ui, |ui| self.status_bar(ui, &all));
+        egui::Panel::left("nav")
+            .exact_size(206.0)
+            .resizable(false)
+            .frame(bar(SIDE_BG, 8, 12))
+            .show(ui, |ui| self.sidebar(ui, &all));
+        if page == home::Page::Download {
+            if let Some(e) = self.detailed(&all).cloned() {
+                egui::Panel::bottom("details")
+                    .default_size(186.0)
+                    .size_range(120.0..=320.0)
+                    .resizable(true)
+                    .frame(bar(Color32::from_rgb(36, 36, 39), 16, 10))
+                    .show(ui, |ui| self.details(ui, &e));
+            }
+        }
+        let fill = ui.visuals().panel_fill;
         egui::CentralPanel::default()
-            .frame(
-                egui::Frame::new()
-                    .fill(ui.visuals().panel_fill)
-                    .inner_margin(egui::Margin::symmetric(26, 20)),
-            )
+            .frame(egui::Frame::new().fill(fill))
             .show(ui, |ui| {
-                egui::ScrollArea::vertical()
-                    .auto_shrink([false; 2])
-                    .show(ui, |ui| {
-                        ui.set_max_width(ui.available_width());
-                        self.update_banner(ui, ctx);
-                        self.tools_banner(ui, ctx);
-                        match self.home.page {
-                            home::Page::Download => {
-                                self.home(ui, ctx);
-                                self.log_view(ui);
-                            }
-                            home::Page::Queues => self.page_queues(ui),
-                            home::Page::Torrent => self.page_torrent(ui),
-                            home::Page::Settings => self.page_settings(ui),
-                        }
-                        ui.add_space(10.0);
-                        self.legal_line(ui);
-                        self.sr_live(ui);
-                    });
+                self.sr_live(ui);
+                if page == home::Page::Download {
+                    egui::Frame::new()
+                        .inner_margin(egui::Margin::symmetric(10, 0))
+                        .show(ui, |ui| {
+                            self.update_banner(ui, ctx);
+                            self.tools_banner(ui, ctx);
+                            self.torrent_notes(ui);
+                        });
+                    self.list_page(ui, &all);
+                } else {
+                    egui::ScrollArea::vertical()
+                        .id_salt(page as u8)
+                        .auto_shrink([false; 2])
+                        .show(ui, |ui| {
+                            egui::Frame::new()
+                                .inner_margin(egui::Margin::symmetric(26, 20))
+                                .show(ui, |ui| {
+                                    // righe non troppo lunghe anche a tutto schermo
+                                    ui.set_width(ui.available_width().min(860.0));
+                                    self.update_banner(ui, ctx);
+                                    match page {
+                                        home::Page::Queues => self.page_queues(ui),
+                                        _ => self.page_settings(ui),
+                                    }
+                                });
+                        });
+                }
             });
+        self.add_window(ctx);
+        self.removal_window(ctx);
     }
 }
 
 // ───────────────────────────── sezioni UI ─────────────────────────────
 
-/// Formato, qualità e volume di video e musica: gli stessi controlli servono alle Impostazioni
-/// (valori predefiniti) e alla schermata Scarica (solo per quel download).
+/// Formato, qualità e volume di video e musica: i valori predefiniti, nelle Impostazioni.
 fn media_options(ui: &mut egui::Ui, cfg: &mut Config, salt: &str) {
     ui.horizontal(|ui| {
         for (mode, label) in [
-            (Mode::Video, "  Video  "),
-            (Mode::Audio, tr!("  Audio (musica)  ", "  Audio (music)  ")),
+            (Mode::Video, "Video"),
+            (Mode::Audio, tr!("Solo audio", "Audio only")),
         ] {
-            let selected = cfg.mode == mode;
-            let text = RichText::new(label).size(16.0).color(if selected {
-                ON_ACCENT
-            } else {
-                ui.visuals().text_color()
-            });
-            if accent_toggle(ui, selected, text).clicked() {
+            if choice(ui, cfg.mode == mode, label) {
                 cfg.mode = mode;
             }
         }
     });
-    ui.add_space(6.0);
+    ui.horizontal(|ui| format_combos(ui, cfg, salt));
+    media_extras(ui, cfg);
+}
 
-    egui::Grid::new((salt, "opts"))
-        .num_columns(2)
-        .spacing([14.0, 8.0])
-        .show(ui, |ui| {
-            match cfg.mode {
-                Mode::Video => {
-                    ui.label(tr!("Formato", "Format"));
-                    egui::ComboBox::from_id_salt((salt, "vf"))
-                        .selected_text(label_of(&VIDEO_FORMATS, &cfg.video_container))
-                        .show_ui(ui, |ui| {
-                            for (v, l) in VIDEO_FORMATS {
-                                ui.selectable_value(
-                                    &mut cfg.video_container,
-                                    v.to_string(),
-                                    loc(l),
-                                );
-                            }
-                        });
-                    ui.end_row();
-                    ui.label(tr!("Qualità massima", "Maximum quality"));
-                    egui::ComboBox::from_id_salt((salt, "vh"))
-                        .selected_text(
-                            HEIGHTS
-                                .iter()
-                                .find(|h| h.0 == cfg.max_height)
-                                .map(|h| loc(h.1))
-                                .unwrap_or(tr!("Migliore disponibile", "Best available")),
-                        )
-                        .show_ui(ui, |ui| {
-                            for (v, l) in HEIGHTS {
-                                ui.selectable_value(&mut cfg.max_height, v, loc(l));
-                            }
-                        });
-                    ui.end_row();
-                }
-                Mode::Audio => {
-                    ui.label(tr!("Formato", "Format"));
-                    egui::ComboBox::from_id_salt((salt, "af"))
-                        .selected_text(label_of(&AUDIO_FORMATS, &cfg.audio_format))
-                        .show_ui(ui, |ui| {
-                            for (v, l) in AUDIO_FORMATS {
-                                ui.selectable_value(
-                                    &mut cfg.audio_format,
-                                    v.to_string(),
-                                    loc(l),
-                                );
-                            }
-                        });
-                    ui.end_row();
-                    ui.label("Bitrate");
-                    let lossless = matches!(cfg.audio_format.as_str(), "flac" | "wav");
-                    ui.add_enabled_ui(!lossless, |ui| {
-                        egui::ComboBox::from_id_salt((salt, "ab"))
-                            .selected_text(if lossless {
-                                "—".to_string()
-                            } else {
-                                format!("{} kbps", cfg.audio_bitrate)
-                            })
-                            .show_ui(ui, |ui| {
-                                for b in BITRATES {
-                                    ui.selectable_value(
-                                        &mut cfg.audio_bitrate,
-                                        b,
-                                        format!("{b} kbps"),
-                                    );
-                                }
-                            });
+/// Formato e qualità, sulla stessa riga.
+fn format_combos(ui: &mut egui::Ui, cfg: &mut Config, salt: &str) {
+    let named = |r: egui::Response, label: &'static str, value: &str| {
+        let t = format!("{label}: {value}");
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, t.clone()));
+    };
+    match cfg.mode {
+        Mode::Video => {
+            let now = label_of(&VIDEO_FORMATS, &cfg.video_container);
+            let r = egui::ComboBox::from_id_salt((salt, "vf"))
+                .selected_text(now)
+                .show_ui(ui, |ui| {
+                    for (v, l) in VIDEO_FORMATS {
+                        ui.selectable_value(&mut cfg.video_container, v.to_string(), loc(l));
+                    }
+                });
+            named(r.response, tr!("Formato", "Format"), now);
+            ui.label(tr!("qualità", "quality"));
+            let now = HEIGHTS
+                .iter()
+                .find(|h| h.0 == cfg.max_height)
+                .map(|h| loc(h.1))
+                .unwrap_or(tr!("Migliore disponibile", "Best available"));
+            let r = egui::ComboBox::from_id_salt((salt, "vh"))
+                .width(190.0)
+                .selected_text(now)
+                .show_ui(ui, |ui| {
+                    for (v, l) in HEIGHTS {
+                        ui.selectable_value(&mut cfg.max_height, v, loc(l));
+                    }
+                });
+            named(r.response, tr!("Qualità massima", "Maximum quality"), now);
+        }
+        Mode::Audio => {
+            let now = label_of(&AUDIO_FORMATS, &cfg.audio_format);
+            let r = egui::ComboBox::from_id_salt((salt, "af"))
+                .width(190.0)
+                .selected_text(now)
+                .show_ui(ui, |ui| {
+                    for (v, l) in AUDIO_FORMATS {
+                        ui.selectable_value(&mut cfg.audio_format, v.to_string(), loc(l));
+                    }
+                });
+            named(r.response, tr!("Formato", "Format"), now);
+            // FLAC e WAV non perdono qualità: il bitrate non si sceglie
+            if !matches!(cfg.audio_format.as_str(), "flac" | "wav") {
+                ui.label(tr!("qualità", "quality"));
+                let now = format!("{} kbps", cfg.audio_bitrate);
+                let r = egui::ComboBox::from_id_salt((salt, "ab"))
+                    .selected_text(now.as_str())
+                    .show_ui(ui, |ui| {
+                        for b in BITRATES {
+                            ui.selectable_value(&mut cfg.audio_bitrate, b, format!("{b} kbps"));
+                        }
                     });
-                    ui.end_row();
-                    ui.label(tr!("Volume", "Volume"));
-                    let can = matches!(cfg.audio_format.as_str(), "mp3" | "m4a");
-                    ui.add_enabled_ui(can, |ui| {
-                        ui.checkbox(
-                            &mut cfg.normalize_audio,
-                            tr!(
-                                "Porta tutti i brani allo stesso volume",
-                                "Level all tracks to the same volume"
-                            ),
-                        )
-                        .on_hover_text(tr!(
-                            "Con mp3rgain, senza ricodificare: funziona con MP3 e M4A.",
-                            "With mp3rgain, without re-encoding: works with MP3 and M4A."
-                        ));
-                    });
-                    ui.end_row();
-                    ui.label("mp3rgain");
-                    ui.add_enabled_ui(can && cfg.normalize_audio, |ui| {
-                        ui.vertical(|ui| {
-                            ui.checkbox(
-                                &mut cfg.norm_album,
-                                tr!(
-                                    "Livella l'intero download come un album (stesso guadagno per tutti i brani)",
-                                    "Level the whole download as an album (same gain for every track)"
-                                ),
-                            );
-                            ui.checkbox(
-                                &mut cfg.norm_clip,
-                                tr!(
-                                    "Evita la distorsione (riduce il guadagno se serve)",
-                                    "Avoid clipping (lowers the gain if needed)"
-                                ),
-                            );
-                        });
-                    });
-                    ui.end_row();
-                }
+                named(r.response, "Bitrate", &now);
             }
-        });
+        }
+    }
+}
 
-    ui.add_space(4.0);
+/// Le opzioni che si toccano di rado: volume uniforme, playlist, copertina.
+fn media_extras(ui: &mut egui::Ui, cfg: &mut Config) {
     ui.checkbox(
         &mut cfg.playlist,
         tr!(
@@ -989,6 +1101,39 @@ fn media_options(ui: &mut egui::Ui, cfg: &mut Config, salt: &str) {
             .small()
             .color(ui.visuals().weak_text_color()),
         );
+        return;
+    }
+    if !matches!(cfg.audio_format.as_str(), "mp3" | "m4a") {
+        return;
+    }
+    ui.checkbox(
+        &mut cfg.normalize_audio,
+        tr!(
+            "Porta tutti i brani allo stesso volume",
+            "Level all tracks to the same volume"
+        ),
+    )
+    .on_hover_text(tr!(
+        "Con mp3rgain, senza ricodificare: funziona con MP3 e M4A.",
+        "With mp3rgain, without re-encoding: works with MP3 and M4A."
+    ));
+    if cfg.normalize_audio {
+        ui.indent("mp3rgain", |ui| {
+            ui.checkbox(
+                &mut cfg.norm_album,
+                tr!(
+                    "Livella l'intero download come un album (stesso guadagno per tutti i brani)",
+                    "Level the whole download as an album (same gain for every track)"
+                ),
+            );
+            ui.checkbox(
+                &mut cfg.norm_clip,
+                tr!(
+                    "Evita la distorsione (riduce il guadagno se serve)",
+                    "Avoid clipping (lowers the gain if needed)"
+                ),
+            );
+        });
     }
 }
 
@@ -1034,18 +1179,6 @@ fn card<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
             add(ui)
         })
         .inner
-}
-
-/// Riquadro per gli elenchi vuoti: dice a parole cosa fare, senza essere solo grigio.
-fn empty_state(ui: &mut egui::Ui, title: &str, body: &str) {
-    card(ui, |ui| {
-        ui.vertical_centered(|ui| {
-            ui.add_space(6.0);
-            ui.label(RichText::new(title).size(18.0).strong());
-            ui.label(RichText::new(body).color(ui.visuals().weak_text_color()));
-            ui.add_space(6.0);
-        });
-    });
 }
 
 impl App {
@@ -1186,6 +1319,7 @@ impl App {
 
     fn tools_banner(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         if self.tools.busy {
+            ui.add_space(8.0);
             card(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spinner();
@@ -1195,6 +1329,7 @@ impl App {
             ui.add_space(6.0);
         }
         if let Some(e) = self.tools.error.clone() {
+            ui.add_space(8.0);
             card(ui, |ui| {
                 ui.label(
                     RichText::new(tr!(
@@ -1211,58 +1346,54 @@ impl App {
             });
             ui.add_space(6.0);
         }
-        for w in &self.tools.warnings {
-            ui.label(
-                RichText::new(tr!(format!("Attenzione: {w}"), format!("Warning: {w}"))).color(WARN),
-            );
+        if self.tools.warnings.is_empty() {
+            return;
+        }
+        let (mut retry, mut hide) = (false, false);
+        ui.add_space(8.0);
+        card(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(tr!(
+                        "Qualche componente per video e musica non si è scaricato.",
+                        "Some video and music components could not be downloaded."
+                    ))
+                    .color(WARN),
+                );
+                retry = ui.button(tr!("Riprova", "Retry")).clicked();
+                hide = ui.button(tr!("Nascondi", "Dismiss")).clicked();
+            });
+            ui.collapsing(tr!("Dettagli", "Details"), |ui| {
+                for w in &self.tools.warnings {
+                    ui.label(RichText::new(w).small());
+                }
+            });
+        });
+        ui.add_space(6.0);
+        if hide || retry {
+            self.tools.warnings.clear();
+        }
+        if retry {
+            self.start_setup(ctx);
         }
     }
 
-    /// Opzioni di questo download: partono dai predefiniti (Impostazioni) e valgono una volta sola.
-    fn options_card(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+    /// Problemi con i torrent aggiunti (link non validi, file illeggibili).
+    fn torrent_notes(&mut self, ui: &mut egui::Ui) {
+        self.tor_ui.notes.extend(self.hub.take_notes());
+        if self.tor_ui.notes.is_empty() {
+            return;
+        }
+        ui.add_space(8.0);
         card(ui, |ui| {
-            ui.label(
-                RichText::new(tr!(
-                    "Opzioni per video e musica",
-                    "Options for video and music"
-                ))
-                .strong(),
-            );
-            media_options(ui, &mut self.dl, "dl");
-            ui.horizontal(|ui| {
-                ui.label(tr!("Salva in", "Save to"));
-                if ui.button(tr!("Sfoglia…", "Browse…")).clicked() {
-                    self.pick_folder(ctx);
-                }
-                ui.add(egui::Label::new(self.dl.out_dir.to_string_lossy()).truncate());
-            });
-            speed_row(
-                ui,
-                &mut self.dl.speed_limit_kbps,
-                tr!(
-                    "Limita la velocità di questo download a",
-                    "Limit this download's speed to"
-                ),
-            );
-            self.defaults_hint(ui);
-        });
-    }
-
-    /// Promemoria sotto le opzioni di ogni download.
-    pub(super) fn defaults_hint(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal_wrapped(|ui| {
-            ui.label(
-                RichText::new(tr!(
-                    "Valgono solo per questo download. I valori predefiniti sono nelle",
-                    "These apply to this download only. The defaults are in"
-                ))
-                .small()
-                .color(ui.visuals().weak_text_color()),
-            );
-            if ui.small_button(tr!("Impostazioni", "Settings")).clicked() {
-                self.go_to(ui.ctx(), home::Page::Settings);
+            for n in &self.tor_ui.notes {
+                ui.label(RichText::new(n).color(ERR));
+            }
+            if ui.small_button(tr!("Nascondi", "Dismiss")).clicked() {
+                self.tor_ui.notes.clear();
             }
         });
+        ui.add_space(6.0);
     }
 
     /// Impostazioni: valori predefiniti per video e musica.
@@ -1278,8 +1409,8 @@ impl App {
             media_options(ui, &mut self.cfg, "def");
             ui.label(
                 RichText::new(tr!(
-                    "Ogni download parte da questi valori; nella schermata Scarica puoi cambiarli solo per quel download.",
-                    "Every download starts from these values; on the Download screen you can change them for that download only."
+                    "Ogni download parte da questi valori; quando aggiungi un download puoi cambiarli solo per quello.",
+                    "Every download starts from these values; when you add a download you can change them for that one only."
                 ))
                 .small()
                 .color(ui.visuals().weak_text_color()),
@@ -1382,18 +1513,28 @@ impl App {
                         .color(ui.visuals().weak_text_color()),
                 );
             });
-            egui::ComboBox::from_label(tr!("Aggiornamenti di Dropall", "Dropall updates"))
-                .selected_text(update_mode_label(&self.cfg.update_mode))
-                .show_ui(ui, |ui| {
-                    for m in ["ask", "auto", "off"] {
-                        if ui
-                            .selectable_label(self.cfg.update_mode == m, update_mode_label(m))
-                            .clicked()
-                        {
-                            self.cfg.update_mode = m.to_string();
-                        }
-                    }
-                });
+            labeled(
+                ui,
+                tr!("Aggiornamenti di Dropall", "Dropall updates"),
+                |ui, id| {
+                    egui::ComboBox::from_id_salt(id)
+                        .selected_text(update_mode_label(&self.cfg.update_mode))
+                        .show_ui(ui, |ui| {
+                            for m in ["ask", "auto", "off"] {
+                                if ui
+                                    .selectable_label(
+                                        self.cfg.update_mode == m,
+                                        update_mode_label(m),
+                                    )
+                                    .clicked()
+                                {
+                                    self.cfg.update_mode = m.to_string();
+                                }
+                            }
+                        })
+                        .response
+                },
+            );
             ui.horizontal(|ui| {
                 let can_check =
                     !self.update_checking && !matches!(self.update, UpdateUi::Working(_));
@@ -1431,69 +1572,6 @@ impl App {
         });
     }
 
-    fn queue(&self, ui: &mut egui::Ui, wanted: impl Fn(home::Class) -> bool) {
-        let weak = ui.visuals().weak_text_color();
-        for j in self.jobs.iter().filter(|j| wanted(job_class(j.state))) {
-            let (state, col) = match j.state {
-                JobState::Waiting => (tr!("In attesa", "Waiting"), weak),
-                JobState::Running => (tr!("In corso", "Downloading"), ACCENT_TEXT),
-                JobState::Done => (tr!("Completato", "Completed"), OK),
-                JobState::Failed => (tr!("Non riuscito", "Failed"), ERR),
-            };
-            let running = j.state == JobState::Running;
-            let row = table::Row {
-                name: j.label.clone(),
-                kind: home::Kind::Media,
-                size: String::new(),
-                speed: String::new(),
-                status: if running {
-                    format!("{}%", (j.pct.clamp(0.0, 1.0) * 100.0).floor() as u32)
-                } else {
-                    state.to_string()
-                },
-                status_color: col,
-                fraction: running.then_some(j.pct),
-                detail: j.detail.clone(),
-                detail_color: (j.state == JobState::Failed).then_some(ERR),
-                parts: Vec::new(),
-            };
-            table::row(ui, &row, |ui| {
-                if self.running
-                    && matches!(j.state, JobState::Waiting | JobState::Running)
-                    && table::primary(ui, tr!("Annulla", "Cancel"), false)
-                {
-                    self.cancel.store(true, Ordering::Relaxed);
-                }
-            });
-        }
-    }
-
-    /// Elenchi in attesa: una riga per link, con il pulsante per toglierli dalla coda.
-    fn queued_rows(&self, ui: &mut egui::Ui) {
-        let weak = ui.visuals().weak_text_color();
-        for (n, (inputs, _)) in self.media_queue.iter().enumerate() {
-            for (k, link) in inputs.iter().enumerate() {
-                let row = table::Row {
-                    name: link.clone(),
-                    kind: home::Kind::Media,
-                    size: String::new(),
-                    speed: String::new(),
-                    status: tr!("In coda", "Queued").to_string(),
-                    status_color: weak,
-                    fraction: None,
-                    detail: String::new(),
-                    detail_color: None,
-                    parts: Vec::new(),
-                };
-                table::row(ui, &row, |ui| {
-                    if k == 0 && table::primary(ui, tr!("Togli", "Remove"), false) {
-                        self.unqueue.set(Some(n));
-                    }
-                });
-            }
-        }
-    }
-
     /// Controlla se qualche download è appena finito e, se l'utente vuole, lo dice con un avviso di sistema.
     fn poll_finished(&mut self) {
         use crate::notify::Phase;
@@ -1508,6 +1586,7 @@ impl App {
             let phase = match j.state {
                 JobState::Waiting | JobState::Running => Phase::Active,
                 JobState::Done => Phase::Done,
+                JobState::Paused => Phase::Quiet,
                 // un annullamento chiesto dall'utente non è un errore da segnalare
                 JobState::Failed if j.detail == tr!("Annullato", "Cancelled") => Phase::Quiet,
                 JobState::Failed => Phase::Failed,
@@ -1619,6 +1698,16 @@ fn label_of(list: &[(&str, &'static str)], key: &str) -> &'static str {
         .unwrap_or("—")
 }
 
+/// Quanto pesano i file salvati (None se non ce ne sono più).
+fn size_of(files: &[PathBuf]) -> Option<u64> {
+    let n: u64 = files
+        .iter()
+        .filter_map(|f| std::fs::metadata(f).ok())
+        .map(|m| m.len())
+        .sum();
+    (n > 0).then_some(n)
+}
+
 /// Traduce le etichette fisse delle liste (scritte in italiano) nella lingua attiva.
 fn loc(label: &'static str) -> &'static str {
     match label {
@@ -1639,6 +1728,39 @@ fn open_folder(p: &std::path::Path) {
         "xdg-open"
     };
     let _ = std::process::Command::new(cmd).arg(p).spawn();
+}
+
+/// Etichetta a sinistra e menu a tendina a destra, sulla stessa riga.
+fn labeled(
+    ui: &mut egui::Ui,
+    label: &str,
+    add: impl FnOnce(&mut egui::Ui, egui::IdSalt) -> egui::Response,
+) {
+    ui.horizontal(|ui| {
+        let l = ui.label(label);
+        add(ui, egui::IdSalt::new(label)).labelled_by(l.id);
+    });
+}
+
+/// Finestra in primo piano che oscura il resto, con margini comodi.
+fn modal(ctx: &egui::Context, id: &'static str) -> egui::Modal {
+    egui::Modal::new(egui::Id::unique(id)).frame(
+        egui::Frame::popup(&ctx.global_style())
+            .corner_radius(12)
+            .inner_margin(egui::Margin::symmetric(22, 18)),
+    )
+}
+
+/// Una scelta tra poche alternative affiancate. Restituisce true quando viene premuta.
+fn choice(ui: &mut egui::Ui, selected: bool, label: &str) -> bool {
+    let b = if selected {
+        egui::Button::new(RichText::new(label).strong().color(ON_ACCENT)).fill(ACCENT)
+    } else {
+        egui::Button::new(label)
+    };
+    let r = ui.add(b);
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, selected, label));
+    r.clicked()
 }
 
 /// Pulsante a scheda: arancione pieno con testo scuro quando è selezionato.
@@ -1733,11 +1855,12 @@ fn configure_style(ctx: &egui::Context) {
         v.widgets.inactive.fg_stroke = egui::Stroke::new(1.0, Color32::from_rgb(242, 242, 242));
         v.widgets.hovered.fg_stroke = egui::Stroke::new(1.5, Color32::WHITE);
         v.widgets.active.fg_stroke = egui::Stroke::new(1.5, Color32::WHITE);
-        v.weak_text_color = Some(Color32::from_rgb(170, 170, 170));
-        v.panel_fill = Color32::from_rgb(10, 10, 10);
-        v.window_fill = Color32::from_rgb(18, 18, 18);
-        v.extreme_bg_color = Color32::from_rgb(4, 4, 4); // sfondo dei campi e delle barre
-        v.faint_bg_color = Color32::from_rgb(26, 26, 26);
+        v.weak_text_color = Some(Color32::from_rgb(182, 182, 188));
+        v.panel_fill = Color32::from_rgb(30, 30, 32);
+        v.window_fill = Color32::from_rgb(36, 36, 39);
+        v.window_stroke = egui::Stroke::new(1.0, Color32::from_rgb(78, 78, 84));
+        v.extreme_bg_color = Color32::from_rgb(20, 20, 22); // sfondo dei campi e delle barre
+        v.faint_bg_color = Color32::from_rgb(38, 38, 41);
         v.override_text_color = None;
 
         // accento arancione: selezione, barra di avanzamento, link, bordo del campo con focus
@@ -1749,18 +1872,18 @@ fn configure_style(ctx: &egui::Context) {
 
         v.widgets.noninteractive.bg_fill = CARD_BG;
         v.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, LINE);
-        v.widgets.inactive.bg_fill = Color32::from_rgb(38, 38, 38);
+        v.widgets.inactive.bg_fill = Color32::from_rgb(56, 56, 61);
         // contorno ben visibile su caselle, menu e pulsanti (prima si confondevano con lo sfondo)
-        v.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, Color32::from_rgb(92, 92, 92));
-        v.widgets.inactive.weak_bg_fill = Color32::from_rgb(38, 38, 38);
-        v.widgets.hovered.bg_fill = Color32::from_rgb(52, 52, 52);
-        v.widgets.hovered.weak_bg_fill = Color32::from_rgb(52, 52, 52);
+        v.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, Color32::from_rgb(106, 106, 113));
+        v.widgets.inactive.weak_bg_fill = Color32::from_rgb(56, 56, 61);
+        v.widgets.hovered.bg_fill = Color32::from_rgb(70, 70, 76);
+        v.widgets.hovered.weak_bg_fill = Color32::from_rgb(70, 70, 76);
         v.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, ACCENT);
         v.widgets.active.bg_fill = ACCENT;
         v.widgets.active.weak_bg_fill = ACCENT;
         v.widgets.active.bg_stroke = egui::Stroke::new(1.0, ACCENT_TEXT);
-        v.widgets.open.bg_fill = Color32::from_rgb(52, 52, 52);
-        v.widgets.open.weak_bg_fill = Color32::from_rgb(52, 52, 52);
+        v.widgets.open.bg_fill = Color32::from_rgb(70, 70, 76);
+        v.widgets.open.weak_bg_fill = Color32::from_rgb(70, 70, 76);
 
         let r = egui::CornerRadius::same(8);
         v.widgets.noninteractive.corner_radius = r;
@@ -1804,6 +1927,7 @@ impl App {
         // un messaggio anche vuoto significa "porta la finestra in primo piano"
         self.show_window(ctx);
         if !got.is_empty() {
+            self.home.page = home::Page::Download;
             self.add_torrent_inputs(got);
         }
     }

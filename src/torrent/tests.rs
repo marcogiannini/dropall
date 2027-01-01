@@ -118,12 +118,20 @@ fn two_sessions_exchange_a_file() {
         );
         std::thread::sleep(Duration::from_millis(100));
     }
+    // lento all'inizio, per vedere il file a metà
+    leech.set_limits(600, 0);
     leech.add_peer(&h, "127.0.0.1", 46103);
     let t0 = Instant::now();
     let mut max_fraction = 0.0f32;
+    let mut partial_seen = false;
     loop {
         let l = leech.snapshot();
         let it = &l[0];
+        if leech_dir.join("payload.bin.dropall").exists() {
+            partial_seen = true;
+            // nell'elenco dei file il nome resta quello vero
+            assert_eq!(leech.files(&h).unwrap()[0].path, "payload.bin");
+        }
         max_fraction = max_fraction.max(it.fraction());
         if it.state == TState::Finished || it.state == TState::Seeding {
             break;
@@ -136,6 +144,21 @@ fn two_sessions_exchange_a_file() {
         );
         std::thread::sleep(Duration::from_millis(200));
     }
+    assert!(
+        partial_seen,
+        "il file incompleto non aveva la sua estensione"
+    );
+    // il nome definitivo arriva subito dopo la verifica dell'ultimo pezzo
+    let t0 = Instant::now();
+    while !leech_dir.join("payload.bin").exists() && t0.elapsed() < Duration::from_secs(10) {
+        leech.snapshot();
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(!leech_dir.join("payload.bin.dropall").exists());
+    assert!(
+        seed_dir.join("payload.bin").exists(),
+        "chi condivide non cambia nome"
+    );
     let got = std::fs::read(leech_dir.join("payload.bin")).unwrap();
     assert_eq!(got, content, "downloaded bytes differ");
     // seed_after is off for the leech: the finished torrent gets paused, not removed

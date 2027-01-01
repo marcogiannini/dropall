@@ -5,7 +5,7 @@
 **English** · [Italiano](README.it.md)
 
 <p align="center">
-  <img src="docs/screenshots/en-home.png" alt="Dropall: one box for every link and a single list of downloads" width="560">
+  <img src="docs/screenshots/en-home.png" alt="Dropall: the download list with progress, speed and details" width="860">
 </p>
 
 Dropall is a free, simple program for downloading things from the internet. Paste a link, press a button, and it does the rest:
@@ -16,109 +16,83 @@ Dropall is a free, simple program for downloading things from the internet. Past
 
 > **Use it responsibly.** Dropall is a neutral tool: it hosts and distributes nothing. Download and share only content you have the right to: your own, in the public domain, under a licence that allows it, or with the owner's permission. You are responsible for what you download. See [Legal notice](#legal-notice).
 
-It runs on **Windows, Linux and macOS**, it is small and lightweight (the Linux AppImage is about 4 MB), it speaks **Italian or English** depending on your system, and it keeps itself up to date.
+It runs on **Windows, Linux and macOS**, it is small and lightweight (the Linux AppImage is about 10 MB), it speaks **Italian or English** depending on your system, and it tells you when a new version is out, leaving the choice to you.
 
 <table>
   <tr>
-    <td><img src="docs/screenshots/en-home.png" alt="Downloads: a list on the left, the selected one in detail on the right" width="100%"></td>
-    <td><img src="docs/screenshots/en-link.png" alt="Three steps: link, what you want, folder" width="100%"></td>
-    <td><img src="docs/screenshots/en-settings.png" alt="Settings: default folders and formats" width="100%"></td>
+    <td width="50%"><img src="docs/screenshots/en-link.png" alt="The Add download window with a video link: video or audio only, format, quality and folder" width="100%"></td>
+    <td width="50%"><img src="docs/screenshots/en-files.png" alt="The Add download window with three file links: folder and when to start" width="100%"></td>
   </tr>
   <tr>
-    <td align="center"><sub>List and details</sub></td>
-    <td align="center"><sub>Three steps: link, format, folder</sub></td>
-    <td align="center"><sub>Torrent options and block list</sub></td>
+    <td align="center"><sub>Adding a video: only the choices that matter</sub></td>
+    <td align="center"><sub>Adding several files at once</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/en-settings.png" alt="Settings for video and music" width="100%"></td>
+    <td><img src="docs/screenshots/en-torrent.png" alt="Settings for torrents" width="100%"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Settings, one section at a time</sub></td>
+    <td align="center"><sub>Torrents: sharing, upload limit, block list</sub></td>
   </tr>
 </table>
 
-## What's new
+## What's new in 0.29
 
-- **Keyboard shortcuts and a clearer start.** Ctrl+1…4 switch between the pages and Ctrl+Enter starts the download; when you change page, focus moves to its start, so keyboard and screen reader users know where they are. Under the link box a line always shows where and how the download will go (folder, format, speed limit), with a *Change* button to adjust it right there.
-- **Download in three steps.** Paste the link, choose what you want (just the music, the video or something else), choose the folder, then press one big button. On wide windows a *Downloading* panel shows what is running.
-- **A new download list, “Compass”.** A compact list on the left, and on the right the details of the selected download (status, speed, size) with its buttons.
-- **Title bar in your system's style.** Windows, macOS, KDE, GNOME, Cinnamon, XFCE and COSMIC each get their own look, following the light or dark system theme; you can switch back to the native bar in the settings.
-- **Tools in their own windows.** Preview, files on a web page, file check and torrent file choice open in separate system windows, like a classic download manager (you can turn this off), and a small always-on-top window shows the speed with a graph.
-- **Subscriptions, subtitles and playlists you choose.** Subscribe to a channel or playlist and Dropall downloads only the new videos; pick which videos of a playlist to download from the preview; add subtitles (inside the video or separate) and chapters; sort files into one folder per channel or per site.
-- **Arrow keys in the list.** Up, Down, Page Up, Page Down, Home and End move through the downloads, and the list scrolls to follow.
-- **Choose the files in a torrent.** Torrents and magnet links show their file list first and only download what you pick. Dropall also checks free disk space before downloading and skips links that are already in the list.
-- **You decide about updates.** Dropall tells you when a new version is available and you choose: *Update now*, *Later* or *Skip this version*. Automatic installation is now an option in the settings.
-- **Several files at once.** Choose how many files download together, and when you add several the app asks whether to start them all now or only the first and queue the rest. The list is now split into groups (Downloading, Queued, Finished, With errors).
-- **Many small conveniences.** Video and music history survives restarts, interrupted downloads retry on their own, a *Check the file (SHA-256)* tool, file-name styles, a clipboard link offer, a speed limit by time of day, *Preview…* before downloading, export/import of settings, high contrast and reduced animations, and a right-click menu on the list.
-- **One macOS app for every Mac.** `Dropall-macos-universal.app.zip` runs on both Apple Silicon and Intel Macs.
-- **Clear history, speed and time left.** A *Clear history…* button above the list removes every finished or failed download (files stay in their folder). The *Downloading* panel shows speed and time left for each download, and hovering over the tray icon shows the same.
-- **A tidier sidebar.** The file type (video and music, documents, compressed…) now sits in a collapsed section under the views: it shows the chosen type and opens with a click.
-- **Choose when files start.** When you add files you can pick *Now*, *Tonight at 10 pm* or *After the others*. The list also has a *Queued* view, and the details of a file downloaded with several connections show the progress of each one.
-- **A new list, “Overview”.** On the left, the views (All, In progress, Completed, With errors) and the file type (video and music, documents, compressed, programs, images, torrents); in the middle one list with search; on the right the details of the selected download. On narrow windows the views become a row of buttons.
-- **Command bar and shortcuts.** Press Ctrl+K and type what you want to do (pause or resume everything, search, import a list, open the folder…). F1 lists every shortcut, Ctrl+F searches the download list.
-- **Files on a web page, import and export.** Paste a page address and pick which files to download; import or export lists of links as a text file; optionally sort files into folders by type (Video, Music, Documents…).
-- **Network and system.** Proxy (system, none or custom), start with the computer, portable mode (a `portable.txt` beside the program), a *Report a problem* button, and an action when all downloads finish (close, sleep or shut down, with 20 seconds to cancel).
-- **Video queue.** Add new playlists and video links while another list is still downloading: they wait as *Queued*, start by themselves one after another, and can be removed from the queue.
-- **What's new after every update.** After Dropall updates itself, a window lists what changed since the version you last used. You can reopen it any time from the *What's new* button at the bottom of the page.
-- **Announcements for screen readers.** Dropall now says out loud, through the screen reader, when a download finishes or fails, without you having to move to its row. In *Settings* you can choose: off, finished and errors only (the default), or also progress at 25%, 50% and 75%.
-- **Clearer for screen readers.** The buttons in every row of the lists now say which download they belong to (“Pause: film-in-hd.mkv”, “More: film-in-hd.mkv”) instead of just “Pause” and “More”, and each page title is announced as a heading.
-- **Several playlists at once.** Paste as many playlist links as you like: each one is downloaded in full, one after the other, into its own folder named after the playlist, and its row shows the playlist name. A link that points to a playlist (not to a single video) is downloaded whole even if *Download the whole playlist* is off.
-- **Orange and black.** The dark theme is now black and charcoal with orange accents, instead of teal.
-- **Notifications say Dropall.** On Windows the pop-up shown when a download finishes now carries the Dropall name and icon instead of “Windows PowerShell”.
-- **Defaults in Settings, changes per download.** *Settings* now holds the default folders (video and music, files, torrents), the video and audio format, the bitrate (192 kbps by default, a good middle ground), the volume levelling with mp3rgain (track gain with clipping protection by default, album mode optional) and the speed limit. On the *Download* screen every download starts from those values and you can change the folder, format, bitrate, mp3rgain options and speed limit for that download only. Per-download speed limits apply to videos, music and files, not to torrents. Existing installations keep the bitrate they had chosen.
-- **A new look, with a sidebar.** Dropall now has a sidebar with *Download*, *Queues*, *Torrent* and *Settings*, a calmer teal-and-orange dark theme, and a table for your downloads: one row per download with name, type, size, speed and status, a thin orange line for progress, and a **More** menu for pause, move, open folder and remove. File queues and torrent options are no longer buried in the settings.
-- **Block lists for torrents.** Dropall can refuse connections from the addresses on a PeerGuardian-style block list (anti-P2P organisations, spam, malware and attack sources). A public, daily-updated list is loaded when the app starts and refreshed from the Internet at every launch; if you are offline it uses the last saved copy. You can choose your own list (an address or a file in `.p2p`, eMule `ipfilter.dat` or plain IP format, also `.gz` or `.zip`) or turn it off in the torrent options.
-- **Same volume for all your music.** When you download audio as MP3 or M4A, Dropall can level the volume of every track with [mp3rgain](https://github.com/M-Igashi/mp3rgain), without re-encoding, so there is no quality loss. mp3rgain is downloaded and updated by itself at every launch, like yt-dlp. It can be turned off next to the audio format.
-- **A pop-up when a download finishes.** Dropall shows a system notification (a toast on Windows, a banner in the Notification Center on macOS, a desktop notification on Linux) when a video, file or torrent is done, or has failed, even while the window is minimized to the tray. If several finish together you get a single notice. You can turn it off with *Notify me when a download is finished* in *Settings*.
-- **Progress right under Download.** Active downloads now sit in their own “In progress” panel just below the Download button, and finished ones move to a “History” list with *All / Completed / With errors* filters.
-- **A gentle legal reminder.** After you have accepted the legal notice, Dropall shows it again every 50 launches, with a simple “Got it” button.
-- **Torrents have arrived.** Torrents work like everything else: paste magnet links or `.torrent` addresses, open `.torrent` files from your computer (or drag them onto the window), or click a magnet link in your browser and Dropall takes care of it. Powered by [libtorrent](https://github.com/arvidn/libtorrent).
-- **Keep downloading while it's out of the way.** Minimize Dropall and it tucks itself into the system tray; videos, files and torrents keep downloading.
-- **You always know how far along you are:** every progress bar now shows its percentage.
-- **One box for everything.** No more separate tabs for videos, files and torrents: paste any link and Dropall works out by itself whether it is a video, a file or a torrent, then shows only the options that matter. Downloads in progress sit right under the Download button, with a history of finished ones below.
-- **A dark, flat look.** Dark interface with an orange accent and high contrast, a new flat icon, and everything still works with screen readers.
-- **Legal notice.** On first launch Dropall asks you to read and accept a short notice about responsible use; you can read it again any time from *Settings → About*. See [Legal notice](#legal-notice).
-- **A new name and icon:** the program is now called Dropall.
-- **Windows installer** (`Dropall-Setup-windows-x86_64.exe`): installs for your user only, with no administrator rights, adds a Start menu entry and an uninstaller. The portable `.exe` is still there.
-- **Download manager** for any `http(s)` file: up to 16 connections per file, queues, a scheduler, and a speed limit that you can share across everything.
-- **Playlists** are saved in a folder named after the playlist.
-- **Automatic updates** at startup, with a line telling you how the check went. On Windows and macOS the old version is just renamed next to the program (`.old`) and deleted on the next launch: no temporary executables in `Temp`, which some antivirus programs flagged by mistake.
-- **Screen reader support** on Windows, macOS and Linux, a title bar that follows your system theme, and clearer selected text.
+- **Redesigned interface**: buttons at the top, statuses and file types on the left, a table in the middle, the details of the chosen download at the bottom.
+- **Unfinished files are easy to spot**: they end in `.dropall` and get their real name only when they are whole.
+- **Videos and music can be paused and resumed**, even after closing Dropall, and failed ones can be retried with a click.
+
+The full history is on the *Releases* page, and in the app after every update.
 
 ## What it does
+
+**Easy to use**
+
+- **Paste and go**: press Ctrl+V anywhere on the list, or *Add*. If you have just copied a link, it is already filled in. Dropall works out by itself whether it is a video, a file or a torrent, and shows only the options that matter.
+- **One list for everything**, grouped by status, with size, progress, speed and time left. Click a column to sort, type to search, filter by status or file type.
+- **Act on several downloads at once** with Ctrl+click, Shift+click or Ctrl+A. Double-click opens the file, right-click shows the other commands.
+- **No half files mistaken for finished ones**: `movie.mkv` is called `movie.mkv.dropall` until it is complete, torrents included. Unfinished videos stay in an `Incomplete.dropall` folder, which disappears at the end.
+- **Everything from the keyboard**: F1 lists the shortcuts, Ctrl+K opens a command bar where you type what you want to do.
 
 **Videos and music**
 
 - Video as MP4, MKV or WebM, with the maximum quality you want (up to 4K).
 - Audio as MP3, M4A (AAC), Opus, OGG Vorbis, FLAC or WAV, with a choice of bitrate.
-- Paste several links at once (one per line) and choose where to save the files.
-- Playlists go into a folder named after the playlist, with files called `1 - Title.mp4`, `2 - Title.mp4`…
-- Cover art and metadata are embedded in the files.
-- A queue with live progress, a percentage on every bar and a **Cancel** button.
+- **Pause, resume and retry**, even after closing the app.
+- **Whole playlists**, each in its own folder, or only the videos you pick in the *Preview*.
+- **Subscriptions**: follow a channel or a playlist and download only the new videos.
+- Subtitles, chapters, cover art and metadata inside the file.
+- The same volume for all tracks with [mp3rgain](https://github.com/M-Igashi/mp3rgain), without re-encoding (MP3 and M4A).
 
 **Any file (download manager)**
 
 - **Several connections per file** (1 to 16): the file is split into blocks fetched in parallel. How much faster it gets depends on the server (see below).
-- **Queues**: create as many as you like. Each one downloads its files one after the other, in the order of the list; you can move, pause, resume, retry and remove items.
-- **Scheduler**: a queue can start and stop by itself at the times and days you choose, even across midnight.
-- **Speed limit**: one cap for all downloads (video and music too), so other people can use the network.
+- **Queues and schedule**: create as many queues as you like; each can start and stop by itself at the times and days you choose, even across midnight. When you add files you can also pick *Now*, *Tonight at 10 pm* or *After the others*.
+- **Speed limit** for all downloads, one click away in the bottom bar, also different by time of day or for a single download.
+- **All the files on a web page**: paste its address and choose which ones to download. Lists of links can be imported and exported.
+- Checks free disk space first, skips links that are already in the list, retries by itself when the network drops, and can verify a file's SHA-256.
 - Pause and resume still work after closing the app, when the server supports it.
 
 **Torrents**
 
-- Three ways to add a torrent: paste **magnet links** or `.torrent` addresses (one per line); **open a `.torrent` file** with the button, by dragging it onto the window or with "Open with"; or click a **magnet link in your browser**: Dropall opens, or comes to the front if it is already running, and adds it.
-- Torrents carry on after a restart. You can keep sharing (seeding) after the download, limit the upload speed (the download limit is the shared one) and remove a torrent with or without its files.
-- The Windows installer can register Dropall for `magnet:` links and `.torrent` files (current user only); on Linux the desktop entry does the same. On macOS, for now, use paste, the open button or drag and drop.
+- Paste **magnet links** or `.torrent` addresses, **open a `.torrent` file** (from the menu, by dragging it onto the window or with "Open with"), or click a **magnet link in your browser**: Dropall opens, or comes to the front, and adds it.
+- **Choose which files** of a torrent to download before it starts.
+- Torrents carry on after a restart. You can keep sharing (seeding), limit the upload speed, and remove a torrent with or without its files.
+- **Block lists** in PeerGuardian style, updated at every launch: a public one, your own, or none.
+- The Windows installer can register Dropall for `magnet:` links and `.torrent` files (current user only); on Linux the desktop entry does the same. On macOS, for now, use paste, the menu or drag and drop.
 
-**System tray**
+**Fits into your system**
 
-- With the option in *Settings* (on by default), minimizing hides Dropall in the notification area while everything keeps downloading. Closing the window while something is downloading does the same. Click the icon to bring the window back; its menu has *Show* and *Quit*.
-- On Linux this uses the StatusNotifierItem standard (KDE, Xfce, Cinnamon, and GNOME with the AppIndicator extension). If your desktop has no tray, the window simply minimizes.
+- **Title bar in your system's style**: Windows, macOS, KDE, GNOME, Cinnamon, XFCE and COSMIC, light or dark; or the native one.
+- **System tray**: minimize Dropall, or close it while something is downloading, and it keeps working in the background. On Linux this uses the StatusNotifierItem standard (KDE, Xfce, Cinnamon, and GNOME with the AppIndicator extension); without a tray the window simply minimizes.
+- A notification when a download finishes or fails, a small always-on-top speed window, and an action when everything is done (close, sleep or shut down, with 20 seconds to cancel).
+- Proxy, start with the computer, and a portable mode (a `portable.txt` beside the program).
 
-**It looks after itself**
+**It looks after itself, you stay in charge**
 
-- **Sets itself up**: on first launch it downloads yt-dlp, ffmpeg and Deno
-  (the JavaScript runtime yt-dlp needs for YouTube); on every launch it checks
-  whether a newer yt-dlp exists and updates it. The same goes for mp3rgain and for the torrent
-  block list.
-- **Updates itself**: on every launch, right away (without waiting for the rest), it looks at the
-  latest GitHub release and, if it is newer, downloads it, replaces the app and restarts it.
-  The *Settings* page always tells you how the check went.
-  On Linux it works from the AppImage; it can be turned off in the advanced options.
+- **Sets itself up**: on first launch it downloads yt-dlp, ffmpeg and Deno (the JavaScript runtime yt-dlp needs for YouTube). On every launch it updates yt-dlp, mp3rgain and the torrent block list.
+- **You decide about Dropall's own updates**: when a new version is out, a notice appears with *Update now*, *Later* and *Skip this version*. Nothing is installed until you choose. In *Settings › General* you can also have updates installed automatically, or turn the check off. On Linux the update works from the AppImage.
 
 ### How the download manager behaves
 
@@ -159,9 +133,9 @@ Spotify encrypts its audio (DRM) and yt-dlp cannot download it. Dropall only rea
 
 | System | File from the *Releases* page | Notes |
 |---|---|---|
-| Windows (installer) | `Dropall-Setup-windows-x86_64.exe` | **recommended**: installs for your user only (no administrator rights), adds a Start menu entry and an uninstaller, optional desktop icon; the app updates itself afterwards; the uninstaller asks whether to delete settings and data too (downloaded files are never touched). SmartScreen may warn because it is not signed |
+| Windows (installer) | `Dropall-Setup-windows-x86_64.exe` | **recommended**: installs for your user only (no administrator rights), adds a Start menu entry and an uninstaller, optional desktop icon; when a new version is out the app tells you and you decide; the uninstaller asks whether to delete settings and data too (downloaded files are never touched). SmartScreen may warn because it is not signed |
 | Windows (portable) | `dropall-windows-x86_64.exe` | no installation: double-click and go |
-| Linux | `dropall-linux-x86_64.AppImage` | `chmod +x` and double-click (auto-update only works from the AppImage) |
+| Linux | `dropall-linux-x86_64.AppImage` | `chmod +x` and double-click (updating from inside the app only works from the AppImage) |
 | macOS | `Dropall-macos-universal.app.zip` (one app for both Apple Silicon and Intel) | unzip, drag into *Applications*; the first time right-click → Open (the app is not notarized). If macOS calls it "damaged": `xattr -cr /Applications/Dropall.app` |
 
 **Package managers.** Ready-made manifests for winget, Homebrew and Flatpak are in [`packaging/`](packaging/), with the steps to publish them and to sign the code in [`docs/PACKAGING.md`](docs/PACKAGING.md); they are not in the official catalogs yet. A checklist to try Dropall on Windows, macOS and with a screen reader is in [`docs/TEST.md`](docs/TEST.md).
@@ -219,7 +193,7 @@ VoiceOver on macOS, Orca on Linux. Buttons, fields, lists and progress bars have
 roles, the link field is labelled, the download state is also spoken in words (waiting,
 in progress, completed, failed) and not only shown with colour, and everything can be
 reached with the keyboard (Tab / Shift+Tab, Space or Enter). Text size can be increased in
-the advanced options. If you find something a screen reader does not read correctly,
+*Settings › General*. If you find something a screen reader does not read correctly,
 please open an issue.
 
 ## Building locally on Windows
@@ -260,11 +234,13 @@ To force the interface language (for testing): `DROPALL_LANG=it` or `DROPALL_LAN
 | `src/downloader.rs` | builds the yt-dlp commands, reads progress, cancels |
 | `src/dm.rs` | download manager engine: multi-connection, queues, scheduler, speed limit |
 | `src/app/legal.rs` | legal notice window (first launch, on demand and every 50 launches) |
-| `src/app/home.rs` | Download page: the smart link box, filters and the lists of downloads in progress and history |
-| `src/app/shell.rs` | sidebar and the Queues, Torrent and Settings pages |
-| `src/app/table.rs` | the download table: columns, progress line, row buttons |
-| `src/app/dm_tab.rs` | file rows, queues, scheduler and speed limit |
-| `src/app/torrent_tab.rs` | torrent rows and options |
+| `src/app/list.rs` | the top buttons, the download table and the details panel |
+| `src/app/add.rs` | the Add download window |
+| `src/app/shell.rs` | sidebar, menu, status bar, Queues and Settings pages |
+| `src/app/home.rs` | link type detection, views and the summary of what is running |
+| `src/app/icons.rs` | the icons, drawn as lines |
+| `src/app/dm_tab.rs` | queues, scheduler and speed limit |
+| `src/app/torrent_tab.rs` | torrent options |
 | `src/torrent.rs` | Rust side of the torrent engine (session, links, `.torrent` files) |
 | `native/gt.cpp` | small C++ layer over libtorrent |
 | `third_party/libtorrent` | libtorrent source (BSD-3-Clause), see *License* |
@@ -274,21 +250,20 @@ To force the interface language (for testing): `DROPALL_LANG=it` or `DROPALL_LAN
 | `src/tools.rs` | downloads/updates yt-dlp, Deno, ffmpeg, mp3rgain |
 | `src/blocklist.rs` | torrent block lists: formats, saved copy, update at launch |
 | `src/spotify.rs` | reads title/artist from Spotify links |
-| `src/selfupdate.rs` | automatic app updates |
+| `src/selfupdate.rs` | app updates |
 | `src/config.rs` | saved settings |
 | `src/i18n.rs` | interface language (Italian / English) |
 | `docs/screenshots/` | screenshots used in this file and in the release notes |
 
 ## Common problems
 
-- **Automatic update does not start**: read the status line in *Settings → Tools*.
+- **No update notice**: read the status line in *Settings › About*.
   It says whether Dropall is already up to date, whether there is no release (or the repository
   is private: the app cannot read it, a public repository is needed), whether GitHub rate-limited
   the requests, or whether the release does not contain the file for your system. The *Check for
-  Dropall updates* button in the advanced options repeats the check immediately. After an
-  update the app restarts once and does not update again in that run, to avoid loops.
+  Dropall updates* button in *Settings › General* repeats the check immediately.
 - **"Sign in to confirm you're not a bot" / restricted videos**: in
-  *Advanced options* choose the browser to take cookies from.
+  *Settings › General* choose the browser to take cookies from.
 - **macOS**: ffmpeg is downloaded as the Intel version (it runs through Rosetta on Apple
   Silicon); if you have Homebrew (`brew install ffmpeg`) that one is used instead.
 - **Linux without AppImage** (binary started by hand): it works, but the app cannot
@@ -324,7 +299,7 @@ authors are not liable for damage or legal consequences arising from its use (se
 
 **In the app.** On first launch you must read the notice and confirm that you will use Dropall only for
 content you have the right to download; until then downloads are disabled. The notice stays available from
-*Legal notice* in *Settings → About*, and it pops up again every 50 launches as a reminder.
+*Legal notice* in *Settings › About*, and it pops up again every 50 launches as a reminder.
 
 **Rights holders.** Dropall hosts no content, so there is nothing to take down in this repository.
 If you believe the code itself infringes your rights, open an issue on the repository.

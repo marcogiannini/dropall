@@ -69,6 +69,10 @@ pub struct Item {
     pub segs: Vec<Seg>,
     pub downloaded: u64,
     pub final_path: Option<PathBuf>,
+    /// nome del file incompleto («film.mkv.dropall»); vuoto = ancora da decidere, o iniziato con
+    /// una versione che usava «film.mkv.7.part»
+    #[serde(default)]
+    pub part_name: String,
     #[serde(skip)]
     pub speed: f64,
 }
@@ -427,6 +431,7 @@ impl Manager {
                 segs: Vec::new(),
                 downloaded: 0,
                 final_path: None,
+                part_name: String::new(),
                 speed: 0.0,
             });
             added += 1;
@@ -909,8 +914,55 @@ fn probe(agent: &ureq::Agent, url: &str) -> Result<Probe> {
     }
 }
 
+/// Estensione dei file non ancora completi: nessun altro programma la usa, quindi un file a metà
+/// non si confonde con uno finito (e un doppio clic non prova ad aprirlo).
+pub const PARTIAL_EXT: &str = "dropall";
+
 fn part_path(it: &Item) -> PathBuf {
-    it.dir.join(format!("{}.{}.part", it.file_name, it.id))
+    if it.part_name.is_empty() {
+        it.dir.join(format!("{}.{}.part", it.file_name, it.id))
+    } else {
+        it.dir.join(&it.part_name)
+    }
+}
+
+/// «film.mkv.dropall», oppure «film (1).mkv.dropall» se quel nome è già preso.
+fn free_part_name(dir: &Path, name: &str, taken: &dyn Fn(&str) -> bool) -> String {
+    let p = Path::new(name);
+    let stem = p.file_stem().unwrap_or_default().to_string_lossy();
+    let ext = p
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
+    (0u32..)
+        .map(|n| match n {
+            0 => format!("{name}.{PARTIAL_EXT}"),
+            n => format!("{stem} ({n}){ext}.{PARTIAL_EXT}"),
+        })
+        .find(|c| !taken(c) && !dir.join(c).exists())
+        .unwrap_or_default()
+}
+
+/// Decide il nome del file incompleto; quello di una versione precedente viene rinominato.
+fn settle_part_name(sh: &Arc<Shared>, item: &mut Item) {
+    if !item.part_name.is_empty() {
+        return;
+    }
+    let old = part_path(item);
+    let mut st = sh.lock();
+    let name = free_part_name(&item.dir, &item.file_name, &|c| {
+        st.items
+            .iter()
+            .any(|i| i.dir == item.dir && i.part_name == c)
+    });
+    if old.exists() && fs::rename(&old, item.dir.join(&name)).is_err() {
+        return; // si continua con il vecchio nome
+    }
+    item.part_name = name;
+    if let Some(it) = st.item_mut(item.id) {
+        it.part_name = item.part_name.clone();
+    }
+    sh.save_locked(&mut st);
 }
 
 pub fn plan_segments(total: u64, conns: u8) -> Vec<Seg> {
@@ -973,6 +1025,7 @@ fn download_item(sh: &Arc<Shared>, mut item: Item, run: &Arc<Run>) -> Result<Out
     }
 
     fs::create_dir_all(&item.dir)?;
+    settle_part_name(sh, &mut item);
     let part = part_path(&item);
     let ranged = item.resumable && item.total.is_some();
 

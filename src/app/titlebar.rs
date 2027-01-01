@@ -424,18 +424,21 @@ pub fn settings(ui: &mut egui::Ui, cfg: &mut Config) {
             .find(|(k, _)| *k == cfg.title_style)
             .map(|(_, n)| n.to_string())
             .unwrap_or_else(|| format!("{} ({:?})", tr!("Automatico", "Automatic"), detect()));
-        egui::ComboBox::from_label(tr!("Stile della barra", "Title bar style"))
-            .selected_text(shown)
-            .show_ui(ui, |ui| {
-                ui.selectable_value(
-                    &mut cfg.title_style,
-                    "auto".to_string(),
-                    tr!("Automatico", "Automatic"),
-                );
-                for (k, n) in STYLES {
-                    ui.selectable_value(&mut cfg.title_style, k.to_string(), n);
-                }
-            });
+        super::labeled(ui, tr!("Stile della barra", "Title bar style"), |ui, id| {
+            egui::ComboBox::from_id_salt(id)
+                .selected_text(shown)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(
+                        &mut cfg.title_style,
+                        "auto".to_string(),
+                        tr!("Automatico", "Automatic"),
+                    );
+                    for (k, n) in STYLES {
+                        ui.selectable_value(&mut cfg.title_style, k.to_string(), n);
+                    }
+                })
+                .response
+        });
     }
 }
 

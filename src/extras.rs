@@ -520,6 +520,18 @@ pub struct HistJob {
     pub label: String,
     pub ok: bool,
     pub detail: String,
+    /// fermato dall'utente: si può riprendere
+    #[serde(default)]
+    pub paused: bool,
+    /// quello che serve per riprovarlo
+    #[serde(default)]
+    pub job: Option<crate::downloader::Job>,
+    /// file salvati, per aprirli dall'elenco
+    #[serde(default)]
+    pub files: Vec<std::path::PathBuf>,
+    /// cartella dei pezzi rimasti a metà
+    #[serde(default)]
+    pub temp: std::path::PathBuf,
 }
 
 fn history_path() -> Option<std::path::PathBuf> {

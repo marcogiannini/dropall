@@ -14,6 +14,25 @@ pub(super) struct Entry {
 /// Dalla più recente alla più vecchia. Ad ogni versione si aggiunge qui la sua voce.
 pub(super) const ENTRIES: &[Entry] = &[
     Entry {
+        version: "0.29.0",
+        it: &[
+            "Interfaccia rifatta: in alto i pulsanti Aggiungi, Riprendi, Pausa, Elimina e Apri cartella; a sinistra gli stati e i tipi di file; al centro una tabella con dimensione, avanzamento, velocità e tempo che manca; in basso i dettagli del download scelto.",
+            "Per scaricare basta incollare il link con Ctrl+V in qualunque punto dell'elenco, o premere Aggiungi: se hai appena copiato un link lo trovi già scritto.",
+            "I file non ancora completi si riconoscono: finiscono con «.dropall» (per esempio «film.mkv.dropall») e prendono il loro nome solo quando sono interi. Vale per i file e per i torrent; i video a metà stanno nella cartella «Incompleti.dropall».",
+            "Video e musica si possono mettere in pausa e riprendere da dove erano rimasti, anche dopo aver chiuso Dropall, e quelli non riusciti si riprovano con un clic.",
+            "Si possono scegliere più download insieme (Ctrl+clic, Maiusc+clic, Ctrl+A) e ordinare l'elenco con un clic sul titolo di una colonna. Doppio clic apre il file, Spazio mette in pausa, Canc elimina.",
+            "Impostazioni divise in sezioni, e limite di velocità a portata di mano nella barra in basso.",
+        ],
+        en: &[
+            "Redesigned interface: the Add, Resume, Pause, Remove and Open folder buttons at the top; statuses and file types on the left; a table with size, progress, speed and time left in the middle; the details of the chosen download at the bottom.",
+            "To download, just paste the link with Ctrl+V anywhere on the list, or press Add: if you have just copied a link, it is already filled in.",
+            "Files that are not complete yet are easy to spot: they end in “.dropall” (for example “movie.mkv.dropall”) and get their real name only when they are whole. This applies to files and torrents; unfinished videos stay in the “Incomplete.dropall” folder.",
+            "Videos and music can be paused and resumed from where they stopped, even after closing Dropall, and failed ones can be retried with a click.",
+            "You can choose several downloads at once (Ctrl+click, Shift+click, Ctrl+A) and sort the list by clicking a column title. Double-click opens the file, Space pauses, Del removes.",
+            "Settings split into sections, and the speed limit within reach in the bottom bar.",
+        ],
+    },
+    Entry {
         version: "0.28.1",
         it: &[
             "Nuova barra del titolo nello stile del tuo sistema: Windows, macOS e, su Linux, KDE, GNOME, Cinnamon, XFCE e COSMIC. Segue il tema chiaro o scuro del sistema.",
