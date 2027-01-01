@@ -135,7 +135,7 @@ Spotify cifra l'audio (DRM) e yt-dlp non lo scarica. Dropall legge soltanto i
 |---|---|---|
 | Windows (installer) | `Dropall-Setup-windows-x86_64.exe` | **consigliato**: installa solo per il tuo utente (nessun permesso di amministratore), aggiunge la voce nel menu Start e un disinstallatore, icona sul desktop facoltativa; quando c'è una nuova versione l'app ti avvisa e decidi tu; alla disinstallazione chiede se eliminare anche impostazioni e dati (i file scaricati non si toccano mai). SmartScreen può avvisare perché non è firmato |
 | Windows (portatile) | `dropall-windows-x86_64.exe` | senza installazione: doppio clic e via |
-| Linux | `dropall-linux-x86_64.AppImage` | `chmod +x` e doppio clic (l'aggiornamento da dentro il programma funziona solo dall'AppImage) |
+| Linux | `dropall-linux-x86_64.AppImage` | `chmod +x` e doppio clic: al primo avvio Dropall aggiunge da solo la voce nel menu delle applicazioni, con la sua icona (l'aggiornamento da dentro il programma funziona solo dall'AppImage) |
 | macOS | `Dropall-macos-universal.app.zip` (un'app sola per Apple Silicon e Intel) | decomprimi, trascina in *Applicazioni*; la prima volta tasto destro → Apri (l'app non è notarizzata). Se macOS la dichiara «danneggiata»: `xattr -cr /Applications/Dropall.app` |
 
 **Gestori di pacchetti.** In [`packaging/`](packaging/) ci sono i modelli per winget, Homebrew e Flatpak, con i passaggi per pubblicarli e per firmare il codice in [`docs/PACKAGING.md`](docs/PACKAGING.md); nei cataloghi ufficiali non ci sono ancora. Una lista di controllo per provare Dropall su Windows, macOS e con lo screen reader è in [`docs/TEST.md`](docs/TEST.md).
@@ -247,6 +247,7 @@ Per forzare la lingua dell'interfaccia (prove): `DROPALL_LANG=it` oppure `DROPAL
 | `src/tray.rs` | icona nell'area di notifica |
 | `src/notify.rs` | avvisi di sistema quando un download finisce |
 | `src/ipc.rs` | istanza unica: passa link magnet e file `.torrent` all'app già aperta |
+| `src/menu.rs` | Linux: voce nel menu delle applicazioni e icona, create dall'AppImage al primo avvio |
 | `src/tools.rs` | scarica/aggiorna yt-dlp, Deno, ffmpeg, mp3rgain |
 | `src/blocklist.rs` | liste di blocco dei torrent: formati, copia salvata, aggiornamento all'avvio |
 | `src/spotify.rs` | legge titolo/artista dai link Spotify |

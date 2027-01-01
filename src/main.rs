@@ -10,6 +10,8 @@ mod downloader;
 mod extras;
 mod i18n;
 mod ipc;
+#[cfg(target_os = "linux")]
+mod menu;
 mod net;
 mod notify;
 mod selfupdate;
@@ -37,6 +39,8 @@ mod egui_icon {
 fn main() -> eframe::Result {
     selfupdate::cleanup_old();
     std::thread::spawn(notify::register_identity);
+    #[cfg(target_os = "linux")]
+    std::thread::spawn(menu::integrate);
     let args: Vec<String> = std::env::args().skip(1).collect();
     let after_update = args.iter().any(|a| a == selfupdate::AFTER_UPDATE_ARG);
     let items = ipc::items_from_args(&args);

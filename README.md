@@ -135,7 +135,7 @@ Spotify encrypts its audio (DRM) and yt-dlp cannot download it. Dropall only rea
 |---|---|---|
 | Windows (installer) | `Dropall-Setup-windows-x86_64.exe` | **recommended**: installs for your user only (no administrator rights), adds a Start menu entry and an uninstaller, optional desktop icon; when a new version is out the app tells you and you decide; the uninstaller asks whether to delete settings and data too (downloaded files are never touched). SmartScreen may warn because it is not signed |
 | Windows (portable) | `dropall-windows-x86_64.exe` | no installation: double-click and go |
-| Linux | `dropall-linux-x86_64.AppImage` | `chmod +x` and double-click (updating from inside the app only works from the AppImage) |
+| Linux | `dropall-linux-x86_64.AppImage` | `chmod +x` and double-click: on first launch Dropall adds its own entry and icon to the applications menu (updating from inside the app only works from the AppImage) |
 | macOS | `Dropall-macos-universal.app.zip` (one app for both Apple Silicon and Intel) | unzip, drag into *Applications*; the first time right-click → Open (the app is not notarized). If macOS calls it "damaged": `xattr -cr /Applications/Dropall.app` |
 
 **Package managers.** Ready-made manifests for winget, Homebrew and Flatpak are in [`packaging/`](packaging/), with the steps to publish them and to sign the code in [`docs/PACKAGING.md`](docs/PACKAGING.md); they are not in the official catalogs yet. A checklist to try Dropall on Windows, macOS and with a screen reader is in [`docs/TEST.md`](docs/TEST.md).
@@ -247,6 +247,7 @@ To force the interface language (for testing): `DROPALL_LANG=it` or `DROPALL_LAN
 | `src/tray.rs` | system tray icon |
 | `src/notify.rs` | system notifications when a download finishes |
 | `src/ipc.rs` | single instance: forwards magnet links and `.torrent` files to the running app |
+| `src/menu.rs` | Linux: applications menu entry and icon, created by the AppImage on first launch |
 | `src/tools.rs` | downloads/updates yt-dlp, Deno, ffmpeg, mp3rgain |
 | `src/blocklist.rs` | torrent block lists: formats, saved copy, update at launch |
 | `src/spotify.rs` | reads title/artist from Spotify links |

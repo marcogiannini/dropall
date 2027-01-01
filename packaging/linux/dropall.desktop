@@ -11,4 +11,4 @@ Terminal=false
 Categories=AudioVideo;Network;
 Keywords=youtube;spotify;download;video;music;musica;yt-dlp;torrent;magnet;bittorrent;
 MimeType=x-scheme-handler/magnet;application/x-bittorrent;
-StartupWMClass=dropall
+StartupWMClass=Dropall
