@@ -16,7 +16,8 @@ enum {
     GT_FINISHED = 3,
     GT_SEEDING = 4,
     GT_PAUSED = 5,
-    GT_ERROR = 6
+    GT_ERROR = 6,
+    GT_MISSING = 7 /* files moved or deleted by the user: stopped until gt_resume */
 };
 
 typedef struct gt_info {

@@ -1609,7 +1609,8 @@ impl App {
                 TState::Finished | TState::Seeding => Phase::Done,
                 TState::Error => Phase::Failed,
                 // la verifica dei file dopo un riavvio non è un nuovo download
-                TState::Checking => Phase::Quiet,
+                // e nemmeno un torrent fermo perché i suoi file sono stati spostati
+                TState::Checking | TState::Missing => Phase::Quiet,
                 _ => Phase::Active,
             };
             if t.state == TState::Downloading && t.total > 0 {

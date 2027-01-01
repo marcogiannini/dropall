@@ -78,7 +78,7 @@ La storia completa è nella pagina *Releases* e, dopo ogni aggiornamento, dentro
 
 - Incolla **link magnet** o indirizzi `.torrent`, **apri un file `.torrent`** (dal menu, trascinandolo sulla finestra o con «Apri con»), oppure clicca un **link magnet nel browser**: Dropall si apre, o passa in primo piano, e lo aggiunge.
 - **Scegli quali file** di un torrent scaricare, prima che parta.
-- I torrent proseguono dopo un riavvio. Puoi continuare a condividere (seed), limitare l'upload e rimuovere un torrent con o senza i suoi file.
+- I torrent proseguono dopo un riavvio. Puoi continuare a condividere (seed), limitare l'upload e rimuovere un torrent con o senza i suoi file. Se sposti o cancelli un file scaricato, Dropall non lo riscarica da solo.
 - **Liste di blocco** in stile PeerGuardian, aggiornate a ogni avvio: una pubblica, una tua o nessuna.
 - L'installer per Windows può registrare Dropall per i link `magnet:` e i file `.torrent` (solo utente corrente); su Linux lo fa la voce del menu applicazioni. Su macOS, per ora, usa incolla, il menu o il trascinamento.
 

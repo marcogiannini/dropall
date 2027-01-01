@@ -16,10 +16,12 @@ pub(super) const ENTRIES: &[Entry] = &[
     Entry {
         version: "0.29.2",
         it: &[
+            "Torrent: se sposti o cancelli un file scaricato, Dropall non lo riscarica più da solo al riavvio. Il torrent resta fermo con la scritta «Spostato o cancellato»; se rivuoi il file c'è «Scarica di nuovo».",
             "Nuova icona: una goccia con la freccia di download, più leggibile anche quando è piccola.",
             "Windows e Linux: icone dedicate per i file .torrent e per i download incompleti (.dropall). Su Windows compaiono dopo aver eseguito di nuovo l'installer; su Linux, per i .torrent, resta l'icona del tuo tema se ne ha una.",
         ],
         en: &[
+            "Torrents: if you move or delete a downloaded file, Dropall no longer downloads it again by itself on the next start. The torrent stays stopped and says “Moved or deleted”; if you want the file back, use “Download again”.",
             "New icon: a drop with the download arrow, easier to recognise even when it is small.",
             "Windows and Linux: dedicated icons for .torrent files and for unfinished downloads (.dropall). On Windows they appear after running the installer again; on Linux, .torrent files keep your theme's icon if it has one.",
         ],

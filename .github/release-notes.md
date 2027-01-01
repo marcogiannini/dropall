@@ -9,6 +9,7 @@ Videos, music, files and torrents: paste a link, press a button, and Dropall doe
 </p>
 
 ### What's new in 0.29.2
+- **Torrents: moved or deleted files stay that way.** Dropall used to download them again by itself on the next start. Now the torrent stays stopped and says "Moved or deleted"; if you want the file back, use *Download again*.
 - **New icon.** A drop with the download arrow, easier to recognise even when it is small.
 - **Icons for Dropall's files, on Windows and Linux.** `.torrent` files and unfinished downloads (`.dropall`) now have their own. On Windows, if you update from inside the app, run the new installer once to get them; on Linux, `.torrent` files keep your theme's icon if it has one.
 

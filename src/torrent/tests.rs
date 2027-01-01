@@ -271,3 +271,128 @@ fn files_can_be_chosen_before_downloading() {
     assert!(!snap[0].needs_choice, "{:?}", snap[0]);
     assert_eq!(snap[0].total, 300_000);
 }
+
+/// Aspetta che il primo torrent soddisfi la condizione.
+fn wait_for(s: &Session, what: &str, ok: impl Fn(&TorrentItem) -> bool) -> TorrentItem {
+    let t0 = Instant::now();
+    loop {
+        let snap = s.snapshot();
+        if let Some(i) = snap.first().filter(|i| ok(i)) {
+            return i.clone();
+        }
+        assert!(
+            t0.elapsed() < Duration::from_secs(40),
+            "{what}: {:?}",
+            snap.first()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[test]
+fn moved_or_deleted_files_are_not_downloaded_again() {
+    let dir = tmp("spostati");
+    // cartella con accenti: su Windows il controllo su disco deve trovarla lo stesso
+    let save = dir.join(if cfg!(windows) { "perché" } else { "dl" });
+    let seed_dir = dir.join("seed");
+    std::fs::create_dir_all(&seed_dir).unwrap();
+    std::fs::create_dir_all(&save).unwrap();
+    let content: Vec<u8> = (0..2_000_000u32)
+        .map(|i| (i.wrapping_mul(2654435761) >> 11) as u8)
+        .collect();
+    let name = "ubuntu.iso";
+    std::fs::write(seed_dir.join(name), &content).unwrap();
+    let tfile = dir.join("x.torrent");
+    make_torrent(&seed_dir.join(name), &tfile).unwrap();
+    let seed = Session::new(&dir.join("s1"), 46120, true).unwrap();
+    seed.set_seed_after(true);
+    let hash = seed.add_file(&tfile, &seed_dir).unwrap();
+    wait_for(&seed, "seed", |i| i.state == TState::Seeding);
+
+    let state = dir.join("s2");
+    let (file, partial) = (save.join(name), save.join(format!("{name}.dropall")));
+    let open = || Session::new(&state, 46121, true).unwrap();
+    // chi condivide è raggiungibile: se Dropall volesse riscaricare, ci riuscirebbe
+    let stays_missing = |s: &Session| {
+        let t0 = Instant::now();
+        while t0.elapsed() < Duration::from_secs(4) {
+            s.add_peer(&hash, "127.0.0.1", 46120);
+            let i = s.snapshot().remove(0);
+            assert_eq!(i.state, TState::Missing, "{i:?}");
+            assert_eq!((i.done, i.total), (2_000_000, 2_000_000));
+            assert!(!file.exists() && !partial.exists(), "riscaricato da solo");
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    };
+    {
+        let s = open();
+        s.add_file(&tfile, &save).unwrap();
+        wait_for(&s, "scaricamento", |i| {
+            s.add_peer(&hash, "127.0.0.1", 46120);
+            i.state == TState::Finished && file.exists()
+        });
+    }
+    // riavvio con il file al suo posto: è ancora finito
+    wait_for(&open(), "riavvio", |i| i.state == TState::Finished);
+
+    // spostato: fermo, anche dopo un secondo riavvio
+    let elsewhere = dir.join("altrove.iso");
+    std::fs::rename(&file, &elsewhere).unwrap();
+    stays_missing(&open());
+    stays_missing(&open());
+
+    // rimesso al suo posto: torna finito da solo
+    std::fs::rename(&elsewhere, &file).unwrap();
+    wait_for(&open(), "rimesso", |i| i.state == TState::Finished);
+
+    // cancellato: torna solo se lo chiede l'utente
+    std::fs::remove_file(&file).unwrap();
+    let s = open();
+    stays_missing(&s);
+    s.resume(&hash);
+    wait_for(&s, "scarica di nuovo", |i| {
+        s.add_peer(&hash, "127.0.0.1", 46120);
+        i.state == TState::Finished && file.exists()
+    });
+    assert_eq!(std::fs::read(&file).unwrap(), content);
+}
+
+#[test]
+fn a_deleted_partial_file_is_not_started_again() {
+    let dir = tmp("parziale");
+    let (seed_dir, save) = (dir.join("seed"), dir.join("dl"));
+    std::fs::create_dir_all(&seed_dir).unwrap();
+    std::fs::create_dir_all(&save).unwrap();
+    std::fs::write(seed_dir.join("big.bin"), vec![7u8; 6_000_000]).unwrap();
+    let tfile = dir.join("big.torrent");
+    make_torrent(&seed_dir.join("big.bin"), &tfile).unwrap();
+    let seed = Session::new(&dir.join("s1"), 46122, true).unwrap();
+    seed.set_seed_after(true);
+    let hash = seed.add_file(&tfile, &seed_dir).unwrap();
+    wait_for(&seed, "seed", |i| i.state == TState::Seeding);
+    let state = dir.join("s2");
+    let partial = save.join("big.bin.dropall");
+    {
+        let s = Session::new(&state, 46123, true).unwrap();
+        // metà dei dati è già su disco: il torrent riparte da lì, senza nessuno da cui scaricare
+        let mut half = vec![7u8; 6_000_000];
+        half[3_000_000..].fill(0);
+        std::fs::write(save.join("big.bin"), half).unwrap();
+        s.add_file(&tfile, &save).unwrap();
+        wait_for(&s, "a metà", |i| {
+            i.state == TState::Downloading && i.done > 500_000 && partial.exists()
+        });
+        s.pause(&hash);
+    }
+    std::fs::remove_file(&partial).unwrap();
+    let s = Session::new(&state, 46123, true).unwrap();
+    let t0 = Instant::now();
+    while t0.elapsed() < Duration::from_secs(3) {
+        s.add_peer(&hash, "127.0.0.1", 46122);
+        let i = s.snapshot().remove(0);
+        assert_eq!(i.state, TState::Missing, "{i:?}");
+        assert!(i.done < i.total);
+        assert!(!partial.exists());
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}

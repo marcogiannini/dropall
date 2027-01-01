@@ -29,6 +29,7 @@ Annota per ogni punto «ok» o cosa è successo, e mandami l'elenco.
 - [ ] Aggiungi un torrent o un magnet: si apre «Scegli i file da scaricare»
 - [ ] Deseleziona un file, premi «Scarica la selezione»: la dimensione totale della riga corrisponde ai file scelti
 - [ ] Chiudi la finestra con «Più tardi», poi riaprila da «Scegli i file…»
+- [ ] Sposta o cancella un file scaricato da un torrent, chiudi e riapri Dropall: la riga dice «Spostato o cancellato» e non si scarica nulla; «Scarica di nuovo» lo riprende
 - [ ] Chiudi e riapri Dropall: un torrent senza scelta chiede di nuovo i file
 - [ ] Doppio clic su un file `.torrent` e un link `magnet:` dal browser aprono Dropall (su macOS non è ancora previsto)
 - [ ] Windows: dopo l'installazione i file `.torrent` e `.dropall` hanno la loro icona in Esplora file, diversa da quella del programma

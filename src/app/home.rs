@@ -238,7 +238,9 @@ pub(super) fn tor_class(t: &crate::torrent::TorrentItem) -> Class {
         // senza file scelti libtorrent lo dà per finito, ma deve ancora cominciare
         _ if t.needs_choice => Class::Active,
         TState::Finished | TState::Seeding => Class::Done,
-        TState::Paused => Class::Paused,
+        // era finito: per chi lo ha spostato o cancellato resta un download concluso
+        TState::Missing if t.done >= t.total => Class::Done,
+        TState::Missing | TState::Paused => Class::Paused,
         _ => Class::Active,
     }
 }

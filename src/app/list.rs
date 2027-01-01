@@ -65,6 +65,8 @@ pub(super) struct Entry {
     /// torrent che aspetta la scelta dei file
     pub choose: bool,
     pub seeding: bool,
+    /// file spostati o cancellati: si riscarica solo se lo chiede l'utente
+    pub missing: bool,
 }
 
 impl Entry {
@@ -75,7 +77,10 @@ impl Entry {
                 !self.choose
                     && (matches!(self.class, Class::Active | Class::Queued) || self.seeding)
             }
-            Act::Resume => !self.choose && matches!(self.class, Class::Paused | Class::Failed),
+            Act::Resume => {
+                !self.choose
+                    && (matches!(self.class, Class::Paused | Class::Failed) || self.missing)
+            }
             Act::Open => self.class == Class::Done && self.file.is_some(),
             Act::Folder | Act::Remove => true,
             Act::CopyLink => !self.url.is_empty(),
@@ -356,6 +361,7 @@ impl App {
                     .unwrap_or_default(),
                 choose: false,
                 seeding: false,
+                missing: false,
             });
         }
         for (n, (inputs, cfg)) in self.media_queue.iter().enumerate() {
@@ -382,6 +388,7 @@ impl App {
                     url,
                     choose: false,
                     seeding: false,
+                    missing: false,
                 });
             }
         }
@@ -399,9 +406,18 @@ impl App {
                     TState::Seeding => (tr!("In condivisione", "Seeding"), OK),
                     TState::Paused => (tr!("In pausa", "Paused"), WARN),
                     TState::Error => (tr!("Errore", "Error"), ERR),
+                    TState::Missing => (tr!("Spostato o cancellato", "Moved or deleted"), weak),
                 }
             };
+            let missing = t.state == TState::Missing;
             let mut note = t.error.clone();
+            if missing {
+                note = tr!(
+                    "Il file non è più nella sua cartella. Dropall non lo riscarica da solo: se lo rivuoi, usa «Scarica di nuovo».",
+                    "The file is no longer in its folder. Dropall will not download it again by itself: if you want it back, use “Download again”."
+                )
+                .into();
+            }
             if note.is_empty() && !matches!(t.state, TState::Paused | TState::Finished) {
                 note = tr!(
                     format!(
@@ -442,6 +458,7 @@ impl App {
                 url: String::new(),
                 choose: t.needs_choice,
                 seeding: t.state == TState::Seeding,
+                missing,
             });
         }
         let snap = self.dm.snapshot();
@@ -511,6 +528,7 @@ impl App {
                     url: it.url.clone(),
                     choose: false,
                     seeding: false,
+                    missing: false,
                 });
             }
         }
@@ -525,7 +543,11 @@ impl App {
 
     /// Esegue un comando sui download indicati (solo su quelli per cui ha senso).
     pub(super) fn act(&mut self, ctx: &egui::Context, a: Act, on: &[&Entry]) {
-        let on: Vec<&&Entry> = on.iter().filter(|e| e.can(a)).collect();
+        let mut on: Vec<&&Entry> = on.iter().filter(|e| e.can(a)).collect();
+        // riprendendo più download insieme non si riscarica ciò che è stato spostato o cancellato
+        if a == Act::Resume && on.iter().any(|e| !e.missing) {
+            on.retain(|e| !e.missing);
+        }
         if on.is_empty() {
             return;
         }
@@ -618,7 +640,7 @@ impl App {
             .iter()
             .filter(|e| {
                 // «Riprendi tutti» non rilancia gli errori, «Pausa tutti» non tocca la condivisione
-                !(a == Act::Resume && e.class == Class::Failed)
+                !(a == Act::Resume && (e.class == Class::Failed || e.missing))
                     && !(a == Act::Pause && e.class == Class::Done)
             })
             .collect();
@@ -753,6 +775,15 @@ impl App {
         let on: Vec<&Entry> = picked.iter().collect();
         // senza una scelta i comandi valgono per tutti, e il pulsante lo dice
         let can = |a: Act| {
+            // «Scarica di nuovo» sta nei dettagli e nel menu della riga, non sotto «Riprendi»
+            if a == Act::Resume
+                && all
+                    .iter()
+                    .filter(|e| none || on.iter().any(|o| o.key == e.key))
+                    .all(|e| e.missing || !e.can(a))
+            {
+                return false;
+            }
             if none {
                 all.iter().any(|e| {
                     e.can(a)
@@ -1370,6 +1401,8 @@ impl App {
                 } else {
                     Act::Resume
                 };
+                // per riscaricare un file spostato serve il comando esplicito, non un tasto
+                let on: Vec<&Entry> = on.iter().copied().filter(|e| !e.missing).collect();
                 self.act(ctx, a, &on);
             }
             if hit(M::NONE, K::Enter) {
@@ -1612,7 +1645,7 @@ impl App {
 fn main_action(e: &Entry) -> Option<Act> {
     [Act::ChooseFiles, Act::Open, Act::Resume]
         .into_iter()
-        .find(|a| e.can(*a))
+        .find(|a| e.can(*a) && !(*a == Act::Resume && e.missing))
         .or((e.class == Class::Done).then_some(Act::Folder))
 }
 
@@ -1620,6 +1653,7 @@ fn act_label(a: Act, e: &Entry) -> &'static str {
     match a {
         Act::Pause if e.seeding => tr!("Smetti di condividere", "Stop seeding"),
         Act::Pause => tr!("Pausa", "Pause"),
+        Act::Resume if e.missing => tr!("Scarica di nuovo", "Download again"),
         Act::Resume if e.class == Class::Failed => tr!("Riprova", "Retry"),
         Act::Resume => tr!("Riprendi", "Resume"),
         Act::Open => tr!("Apri file", "Open file"),
@@ -1788,6 +1822,7 @@ mod tests {
             url: "https://x.org/a".into(),
             choose: false,
             seeding: false,
+            missing: false,
         }
     }
 
@@ -1810,6 +1845,14 @@ mod tests {
             let e = entry("a.zip", c, 1);
             assert!(e.can(Act::Resume) && !e.can(Act::Pause) && !e.can(Act::Open));
         }
+        // spostato o cancellato: si può riscaricare, ma non con doppio clic o Invio
+        let mut m = entry("a.iso", Class::Done, 1);
+        m.missing = true;
+        assert!(m.can(Act::Resume));
+        assert!(main_action(&m) == Some(Act::Open));
+        m.class = Class::Paused;
+        m.file = None;
+        assert!(main_action(&m).is_none());
         let mut t = entry("t", Class::Active, 1);
         t.kind = Kind::Torrent;
         t.choose = true;

@@ -78,7 +78,7 @@ The full history is on the *Releases* page, and in the app after every update.
 
 - Paste **magnet links** or `.torrent` addresses, **open a `.torrent` file** (from the menu, by dragging it onto the window or with "Open with"), or click a **magnet link in your browser**: Dropall opens, or comes to the front, and adds it.
 - **Choose which files** of a torrent to download before it starts.
-- Torrents carry on after a restart. You can keep sharing (seeding), limit the upload speed, and remove a torrent with or without its files.
+- Torrents carry on after a restart. You can keep sharing (seeding), limit the upload speed, and remove a torrent with or without its files. If you move or delete a downloaded file, Dropall does not download it again by itself.
 - **Block lists** in PeerGuardian style, updated at every launch: a public one, your own, or none.
 - The Windows installer can register Dropall for `magnet:` links and `.torrent` files (current user only); on Linux the desktop entry does the same. On macOS, for now, use paste, the menu or drag and drop.
 

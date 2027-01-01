@@ -58,6 +58,8 @@ pub enum TState {
     Seeding,
     Paused,
     Error,
+    /// file già scaricati che non sono più al loro posto: fermo finché non lo chiede l'utente
+    Missing,
 }
 
 #[derive(Debug, Clone)]
@@ -519,6 +521,7 @@ impl Session {
                     3 => TState::Finished,
                     4 => TState::Seeding,
                     5 => TState::Paused,
+                    7 => TState::Missing,
                     _ => TState::Error,
                 },
                 peers: i.peers,

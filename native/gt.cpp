@@ -2,6 +2,7 @@
 #include "gt.h"
 
 #include <libtorrent/add_torrent_params.hpp>
+#include <libtorrent/aux_/path.hpp>
 #include <libtorrent/alert_types.hpp>
 #include <libtorrent/bencode.hpp>
 #include <libtorrent/create_torrent.hpp>
@@ -18,11 +19,13 @@
 #include <libtorrent/torrent_status.hpp>
 #include <libtorrent/write_resume_data.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -33,6 +36,12 @@
 namespace lt = libtorrent;
 namespace fs = std::filesystem;
 
+// What a torrent had when its files went missing.
+struct gt_missing {
+    std::int64_t total = 0;
+    std::int64_t done = 0;
+};
+
 struct gt_session {
     lt::session ses;
     std::string state_dir;
@@ -40,6 +49,9 @@ struct gt_session {
     bool seed_after = false;
     bool ask_files = false;
     int port = 6881;
+    // Torrents whose downloaded files are no longer on disk, by hash. They stay stopped, and their
+    // saved state is left as it was: if the files come back, the next start finds them complete.
+    std::map<std::string, gt_missing> missing;
     explicit gt_session(lt::settings_pack p) : ses(std::move(p)) {}
 };
 
@@ -67,6 +79,7 @@ static std::string resume_path(gt_session *s, std::string const &hash) {
 }
 
 static void write_resume(gt_session *s, lt::add_torrent_params const &p, std::string const &hash) {
+    if (s->missing.count(hash)) return;
     auto buf = lt::write_resume_data_buf(p);
     std::string tmp = resume_path(s, hash) + ".tmp";
     {
@@ -79,6 +92,48 @@ static void write_resume(gt_session *s, lt::add_torrent_params const &p, std::st
 
 // Files that are not complete yet carry this suffix on disk, so nobody takes them for finished.
 static const std::string PARTIAL = ".dropall";
+
+// Looks for the files a saved torrent had already written. Returns true (and fills `m`) when one
+// was moved, deleted or replaced: libtorrent would then start from scratch and download it again,
+// which only the user may ask for.
+static bool files_missing(lt::add_torrent_params const &p, gt_missing &m) {
+    if (!p.ti || !p.ti->is_valid()) return false;
+    lt::file_storage const &fs = p.ti->files();
+    std::int64_t const plen = fs.piece_length();
+    bool gone = false;
+    for (lt::file_index_t i : fs.file_range()) {
+        std::int64_t const size = fs.file_size(i);
+        if (fs.pad_file_at(i) || size == 0) continue;
+        size_t const n = (size_t) static_cast<int>(i);
+        if (n < p.file_priorities.size() && p.file_priorities[n] == lt::dont_download) continue;
+        std::int64_t const begin = fs.file_offset(i), end = begin + size;
+        m.total += size;
+        std::int64_t have = 0;
+        bool touched = false;
+        for (std::int64_t k = begin / plen; k * plen < end; k++) {
+            lt::piece_index_t const pi{(int)k};
+            if (static_cast<int>(pi) < p.have_pieces.size() && p.have_pieces[pi]) {
+                have += std::min(end, (k + 1) * plen) - std::max(begin, k * plen);
+            } else if (p.unfinished_pieces.count(pi) && k * plen >= begin &&
+                       (k + 1) * plen <= end) {
+                touched = true;
+            }
+        }
+        m.done += have;
+        if (have == 0 && !touched) continue;
+        // a rename may have been cut short by the last exit: both names are fine
+        std::string const path = fs.file_path(i, p.save_path);
+        bool found = false;
+        for (std::string const &name : {path, path + PARTIAL}) {
+            lt::error_code ec;
+            lt::file_status st;
+            lt::stat_file(name, &st, ec);
+            if (!ec && (have < size || st.file_size == size)) found = true;
+        }
+        if (!found) gone = true;
+    }
+    return gone;
+}
 
 // Gives every file the name it should have right now: "x.iso.dropall" while it is incomplete,
 // "x.iso" once all of its pieces are verified. Files already on disk are renamed along.
@@ -126,7 +181,11 @@ static void pump(gt_session *s) {
         } else if (auto *f = lt::alert_cast<lt::torrent_finished_alert>(a)) {
             settle_names(f->handle);
             f->handle.save_resume_data(lt::torrent_handle::save_info_dict);
-            if (!s->seed_after) f->handle.pause();
+            if (!s->seed_after) {
+                // while auto-managed, libtorrent would start it again by itself
+                f->handle.unset_flags(lt::torrent_flags::auto_managed);
+                f->handle.pause();
+            }
         }
     }
 }
@@ -181,8 +240,15 @@ gt_session *gt_create(const char *state_dir, int listen_port, int test_mode) {
         lt::error_code rec;
         lt::add_torrent_params params = lt::read_resume_data(buf, rec);
         if (rec) continue;
+        gt_missing m;
+        bool const gone = files_missing(params, m);
+        if (gone) {
+            params.flags |= lt::torrent_flags::paused;
+            params.flags &= ~lt::torrent_flags::auto_managed;
+        }
         lt::error_code aec;
-        s->ses.add_torrent(std::move(params), aec);
+        lt::torrent_handle h = s->ses.add_torrent(std::move(params), aec);
+        if (gone && !aec) s->missing[hash_of(h)] = m;
     }
     return s;
 }
@@ -257,6 +323,7 @@ int gt_set_files(gt_session *s, const char *hash, const uint8_t *wanted, int n) 
     std::vector<lt::download_priority_t> v((size_t)n, lt::dont_download);
     for (int i = 0; i < n; i++)
         if (wanted[i]) v[(size_t)i] = lt::default_priority;
+    s->missing.erase(hash);
     h.prioritize_files(v);
     /* a torrent with nothing wanted counts as finished and may have been paused */
     h.set_flags(lt::torrent_flags::auto_managed);
@@ -268,6 +335,7 @@ int gt_set_files(gt_session *s, const char *hash, const uint8_t *wanted, int n) 
 void gt_remove(gt_session *s, const char *hash, int delete_files) {
     std::lock_guard<std::mutex> g(s->m);
     auto h = find(s, hash);
+    s->missing.erase(hash);
     if (h.is_valid())
         s->ses.remove_torrent(h, delete_files ? lt::session::delete_files : lt::remove_flags_t{});
     std::error_code ec;
@@ -288,6 +356,7 @@ void gt_resume(gt_session *s, const char *hash) {
     std::lock_guard<std::mutex> g(s->m);
     auto h = find(s, hash);
     if (h.is_valid()) {
+        s->missing.erase(hash);
         h.set_flags(lt::torrent_flags::auto_managed);
         h.clear_error();
         h.resume();
@@ -351,7 +420,12 @@ int gt_snapshot(gt_session *s, gt_info *out, int max) {
         o.peers = st.num_peers;
         o.seeds = st.num_seeds;
         bool paused = static_cast<bool>(st.flags & lt::torrent_flags::paused);
-        if (st.errc) {
+        auto gone = s->missing.find(o.hash);
+        if (gone != s->missing.end()) {
+            o.state = GT_MISSING;
+            o.total_wanted = gone->second.total;
+            o.total_done = gone->second.done;
+        } else if (st.errc) {
             o.state = GT_ERROR;
             copy_str(o.error, sizeof(o.error), st.errc.message());
         } else if (paused) {
