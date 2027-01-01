@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>Download incompleto</title>
+  <!-- foglio con la goccia riempita a metà -->
+  <path d="M116 16H316L436 136V456Q436 496 396 496H116Q76 496 76 456V56Q76 16 116 16Z" fill="#FFE4C7"/>
+  <path d="M316 16L436 136H346Q316 136 316 106Z" fill="#FB923C"/>
+  <path d="M256 112C256 112 126 245 126 334A130 130 0 0 0 386 334C386 245 256 112 256 112Z" fill="#FFFFFF" stroke-linejoin="round"/>
+  <clipPath id="g"><path d="M256 112C256 112 126 245 126 334A130 130 0 0 0 386 334C386 245 256 112 256 112Z"/></clipPath>
+  <rect x="110" y="326" width="292" height="160" fill="#F97316" clip-path="url(#g)"/>
+  <path d="M256 112C256 112 126 245 126 334A130 130 0 0 0 386 334C386 245 256 112 256 112Z" fill="none" stroke="#F97316" stroke-width="24" stroke-linejoin="round"/>
+</svg>

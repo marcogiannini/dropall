@@ -31,6 +31,7 @@ Annota per ogni punto «ok» o cosa è successo, e mandami l'elenco.
 - [ ] Chiudi la finestra con «Più tardi», poi riaprila da «Scegli i file…»
 - [ ] Chiudi e riapri Dropall: un torrent senza scelta chiede di nuovo i file
 - [ ] Doppio clic su un file `.torrent` e un link `magnet:` dal browser aprono Dropall (su macOS non è ancora previsto)
+- [ ] Windows: dopo l'installazione i file `.torrent` e `.dropall` hanno la loro icona in Esplora file, diversa da quella del programma
 
 ## 4. Video e musica
 

@@ -13,7 +13,8 @@ cargo build --release
 rm -rf "$APPDIR"
 mkdir -p "$APPDIR/usr/bin" \
          "$APPDIR/usr/share/applications" \
-         "$APPDIR/usr/share/icons/hicolor/512x512/apps"
+         "$APPDIR/usr/share/icons/hicolor/512x512/apps" \
+         "$APPDIR/usr/share/mime/packages"
 
 NAME=$(grep -m1 '^name' Cargo.toml | cut -d'"' -f2)
 cp "target/release/$NAME"                "$APPDIR/usr/bin/dropall"
@@ -23,6 +24,8 @@ mkdir -p "$APPDIR/usr/share/doc/dropall"
 cp LICENSE THIRD_PARTY_LICENSES.txt      "$APPDIR/usr/share/doc/dropall/"
 cp assets/icon.png                       "$APPDIR/dropall.png"
 cp assets/icon.png                       "$APPDIR/usr/share/icons/hicolor/512x512/apps/dropall.png"
+cp -r assets/hicolor/.                   "$APPDIR/usr/share/icons/hicolor/"
+cp packaging/linux/dropall-mime.xml      "$APPDIR/usr/share/mime/packages/dropall.xml"
 ln -sf usr/bin/dropall                   "$APPDIR/AppRun"
 
 TOOL="$OUT/appimagetool-$ARCH.AppImage"

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>Download incompleto</title>
+  <!-- versione semplificata per 16-24 pixel -->
+  <path d="M90 16H330L450 136V466Q450 496 420 496H92Q62 496 62 466V46Q62 16 92 16Z" fill="#FFD3A3"/>
+  <path d="M256 78C256 78 116 220 116 314A140 140 0 0 0 396 314C396 220 256 78 256 78Z" fill="#FFFFFF"/>
+  <clipPath id="g"><path d="M256 78C256 78 116 220 116 314A140 140 0 0 0 396 314C396 220 256 78 256 78Z"/></clipPath>
+  <rect x="90" y="298" width="332" height="180" fill="#EA580C" clip-path="url(#g)"/>
+  <path d="M256 78C256 78 116 220 116 314A140 140 0 0 0 396 314C396 220 256 78 256 78Z" fill="none" stroke="#EA580C" stroke-width="40" stroke-linejoin="round"/>
+</svg>

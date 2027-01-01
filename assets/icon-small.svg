@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>Dropall</title>
+  <!-- versione semplificata per 16-24 pixel: goccia e freccia più grandi -->
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="#F97316"/>
+  <path d="M256 48C256 48 96 202 96 304A160 160 0 0 0 416 304C416 202 256 48 256 48Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="12" stroke-linejoin="round"/>
+  <path d="M220 200H292V300H362L256 412L150 300H220Z" fill="#F97316"/>
+</svg>

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>File torrent</title>
+  <!-- foglio con la goccia e i tre nodi collegati -->
+  <path d="M116 16H316L436 136V456Q436 496 396 496H116Q76 496 76 456V56Q76 16 116 16Z" fill="#FFE4C7"/>
+  <path d="M316 16L436 136H346Q316 136 316 106Z" fill="#FB923C"/>
+  <path d="M256 112C256 112 126 245 126 334A130 130 0 0 0 386 334C386 245 256 112 256 112Z" fill="#F97316" stroke="#F97316" stroke-width="12" stroke-linejoin="round"/>
+  <path d="M256 278L206 368H306Z" fill="none" stroke="#FFFFFF" stroke-width="16"/>
+  <circle cx="256" cy="278" r="22" fill="#FFFFFF"/>
+  <circle cx="206" cy="368" r="22" fill="#FFFFFF"/>
+  <circle cx="306" cy="368" r="22" fill="#FFFFFF"/>
+</svg>

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>File torrent</title>
+  <!-- versione semplificata per 16-24 pixel: solo i tre nodi -->
+  <path d="M90 16H330L450 136V466Q450 496 420 496H92Q62 496 62 466V46Q62 16 92 16Z" fill="#FFD3A3"/>
+  <circle cx="256" cy="150" r="62" fill="#EA580C"/>
+  <circle cx="158" cy="370" r="62" fill="#EA580C"/>
+  <circle cx="354" cy="370" r="62" fill="#EA580C"/>
+  <path d="M256 150L158 370H354Z" fill="none" stroke="#EA580C" stroke-width="36"/>
+</svg>

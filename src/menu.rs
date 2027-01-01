@@ -9,7 +9,26 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-const ICON: &[u8] = include_bytes!("../assets/icon.png");
+macro_rules! hicolor {
+    ($($path:literal),+ $(,)?) => {
+        &[$(($path, include_bytes!(concat!("../assets/hicolor/", $path)))),+]
+    };
+}
+/// Icone del programma, dei file .torrent e dei download incompleti, per misura. Quella dei
+/// .torrent è di riserva: se il tema dell'utente ne ha una sua, resta quella.
+const ICONS: &[(&str, &[u8])] = hicolor![
+    "16x16/apps/dropall.png",
+    "24x24/apps/dropall.png",
+    "256x256/apps/dropall.png",
+    "16x16/mimetypes/application-x-bittorrent.png",
+    "24x24/mimetypes/application-x-bittorrent.png",
+    "256x256/mimetypes/application-x-bittorrent.png",
+    "16x16/mimetypes/application-x-dropall-partial.png",
+    "24x24/mimetypes/application-x-dropall-partial.png",
+    "256x256/mimetypes/application-x-dropall-partial.png",
+];
+/// Dichiara il tipo dei download incompleti (`*.dropall`), così hanno la loro icona.
+const MIME: &str = include_str!("../packaging/linux/dropall-mime.xml");
 const TEMPLATE: &str = include_str!("../packaging/linux/dropall.desktop");
 /// Riga che distingue le voci create da Dropall da tutte le altre.
 const MARKER: &str = "X-Dropall-Managed=true";
@@ -40,6 +59,14 @@ pub fn integrate() {
             .stderr(std::process::Stdio::null())
             .status();
     }
+    let mime = dirs.data_dir().join("mime");
+    if let Ok(true) = write_if_changed(&mime.join("packages/dropall.xml"), MIME.as_bytes()) {
+        let _ = std::process::Command::new("update-mime-database")
+            .arg(&mime)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
 }
 
 /// Crea o corregge voce e icona. Restituisce `true` se la voce è stata scritta.
@@ -65,8 +92,8 @@ fn integrate_in(data_home: &Path, state: &Path, appimage: &Path) -> io::Result<b
         }
         Err(e) => return Err(e),
     };
-    // prima l'icona: quando il menu vede la voce nuova, la trova già
-    install_icon(&data_home.join("icons/hicolor"))?;
+    // prima le icone: quando il menu vede la voce nuova, le trova già
+    install_icons(&data_home.join("icons/hicolor"))?;
     if write {
         fs::create_dir_all(&apps)?;
         let tmp = apps.join(".dropall.desktop.tmp");
@@ -128,26 +155,29 @@ pub fn quote_exec(path: &str) -> String {
     quoted.replace('\\', "\\\\")
 }
 
-fn install_icon(theme: &Path) -> io::Result<()> {
-    let dir = theme.join("256x256/apps");
-    let icon = dir.join("dropall.png");
-    if !icon.is_file() {
-        fs::create_dir_all(&dir)?;
-        // ridotta alla misura della cartella; se non riesce va bene anche l'originale
-        let small = image::load_from_memory_with_format(ICON, image::ImageFormat::Png)
-            .ok()
-            .and_then(|img| {
-                let mut out = io::Cursor::new(Vec::new());
-                img.resize(256, 256, image::imageops::FilterType::Lanczos3)
-                    .write_to(&mut out, image::ImageFormat::Png)
-                    .ok()?;
-                Some(out.into_inner())
-            });
-        fs::write(&icon, small.as_deref().unwrap_or(ICON))?;
+/// Scrive un file solo se manca o è diverso. Restituisce `true` se lo ha scritto.
+fn write_if_changed(file: &Path, data: &[u8]) -> io::Result<bool> {
+    if fs::read(file).is_ok_and(|old| old == data) {
+        return Ok(false);
+    }
+    if let Some(dir) = file.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    fs::write(file, data)?;
+    Ok(true)
+}
+
+/// Installa le icone del programma e dei suoi file; quelle di una versione precedente si aggiornano.
+fn install_icons(theme: &Path) -> io::Result<()> {
+    let mut newest = std::time::SystemTime::UNIX_EPOCH;
+    for (name, data) in ICONS {
+        let icon = theme.join(name);
+        write_if_changed(&icon, data)?;
+        newest = newest.max(fs::metadata(&icon)?.modified()?);
     }
     // I menu rileggono le icone solo se cambia la data della cartella del tema, e finché è
     // più vecchia si fidano di `icon-theme.cache`: senza questo passo l'icona può non comparire.
-    if fs::metadata(theme)?.modified()? < fs::metadata(&icon)?.modified()? {
+    if fs::metadata(theme)?.modified()? < newest {
         let probe = theme.join(".dropall-refresh");
         fs::write(&probe, b"")?;
         fs::remove_file(&probe)?;
@@ -235,13 +265,17 @@ mod tests {
         let theme = h.0.join("icons/hicolor");
         fs::create_dir_all(h.icon().parent().unwrap()).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(50));
-        fs::write(h.icon(), ICON).unwrap();
+        fs::write(h.icon(), b"vecchia").unwrap();
         let m = |p: &Path| fs::metadata(p).unwrap().modified().unwrap();
         assert!(m(&theme) < m(&h.icon()));
-        install_icon(&theme).unwrap();
+        install_icons(&theme).unwrap();
         assert!(m(&theme) >= m(&h.icon()));
+        assert_ne!(fs::read(h.icon()).unwrap(), b"vecchia", "va aggiornata");
+        for (name, _) in ICONS {
+            assert!(theme.join(name).is_file(), "{name}");
+        }
         let after = m(&theme);
-        install_icon(&theme).unwrap();
+        install_icons(&theme).unwrap();
         assert_eq!(m(&theme), after, "non va toccata a ogni avvio");
     }
 

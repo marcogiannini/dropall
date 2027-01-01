@@ -2,7 +2,9 @@
 // Incorpora l'icona (e i metadati di versione) nell'eseguibile Windows.
 // Su Linux/macOS non fa nulla.
 fn main() {
-    println!("cargo:rerun-if-changed=assets/icon.ico");
+    for name in ["icon", "torrent", "partial"] {
+        println!("cargo:rerun-if-changed=assets/{name}.ico");
+    }
     println!("cargo:rerun-if-env-changed=DROPALL_REPO");
     #[cfg(feature = "torrent")]
     torrent::build();
@@ -10,6 +12,9 @@ fn main() {
     {
         let mut res = winresource::WindowsResource::new();
         res.set_icon("assets/icon.ico");
+        // icone dei file: l'installer le richiama per numero (Dropall.exe,-2 e -3)
+        res.set_icon_with_id("assets/torrent.ico", "2");
+        res.set_icon_with_id("assets/partial.ico", "3");
         res.set("ProductName", "Dropall");
         res.set("FileDescription", "Dropall - scarica video e musica");
         if let Err(e) = res.compile() {

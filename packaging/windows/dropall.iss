@@ -33,6 +33,8 @@ WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 CloseApplications=yes
+; Esplora file rilegge subito le icone dei file associati
+ChangesAssociations=yes
 ; lingua del sistema senza chiedere: italiano se il PC è in italiano, altrimenti inglese
 ShowLanguageDialog=auto
 
@@ -57,8 +59,12 @@ Root: HKCU; Subkey: "Software\Classes\magnet\DefaultIcon"; ValueType: string; Va
 Root: HKCU; Subkey: "Software\Classes\magnet\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\Dropall.exe"" ""%1"""; Tasks: torrentassoc
 Root: HKCU; Subkey: "Software\Classes\.torrent"; ValueType: string; ValueName: ""; ValueData: "Dropall.torrent"; Flags: uninsdeletevalue; Tasks: torrentassoc
 Root: HKCU; Subkey: "Software\Classes\Dropall.torrent"; ValueType: string; ValueName: ""; ValueData: "Torrent"; Flags: uninsdeletekey; Tasks: torrentassoc
-Root: HKCU; Subkey: "Software\Classes\Dropall.torrent\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\Dropall.exe,0"; Tasks: torrentassoc
+Root: HKCU; Subkey: "Software\Classes\Dropall.torrent\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\Dropall.exe,-2"; Tasks: torrentassoc
 Root: HKCU; Subkey: "Software\Classes\Dropall.torrent\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\Dropall.exe"" ""%1"""; Tasks: torrentassoc
+; download incompleti (.dropall): solo nome e icona, nessun programma li apre
+Root: HKCU; Subkey: "Software\Classes\.dropall"; ValueType: string; ValueName: ""; ValueData: "Dropall.partial"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Dropall.partial"; ValueType: string; ValueName: ""; ValueData: "Dropall - download"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Dropall.partial\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\Dropall.exe,-3"
 
 [Icons]
 Name: "{group}\Dropall"; Filename: "{app}\Dropall.exe"
