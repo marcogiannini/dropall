@@ -118,16 +118,23 @@ fn two_sessions_exchange_a_file() {
         );
         std::thread::sleep(Duration::from_millis(100));
     }
-    // lento all'inizio, per vedere il file a metà
-    leech.set_limits(600, 0);
+    // il nome provvisorio si decide prima che arrivi il primo pezzo
+    let t0 = Instant::now();
+    while t0.elapsed() < Duration::from_secs(1) {
+        leech.snapshot();
+        std::thread::sleep(Duration::from_millis(50));
+    }
     leech.add_peer(&h, "127.0.0.1", 46103);
     let t0 = Instant::now();
     let mut max_fraction = 0.0f32;
     let mut partial_seen = false;
     loop {
+        // il nome definitivo arriva solo da uno `snapshot`: guardando prima di chiamarlo, il file
+        // provvisorio si vede per quanto lo scambio sia veloce
+        let partial = leech_dir.join("payload.bin.dropall").exists();
         let l = leech.snapshot();
         let it = &l[0];
-        if leech_dir.join("payload.bin.dropall").exists() {
+        if partial {
             partial_seen = true;
             // nell'elenco dei file il nome resta quello vero
             assert_eq!(leech.files(&h).unwrap()[0].path, "payload.bin");
