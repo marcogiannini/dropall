@@ -142,8 +142,12 @@ pub fn power_command(a: AfterAll, os: &str) -> Option<(&'static str, Vec<&'stati
 
 /// Voce `.desktop` per l'avvio automatico su Linux.
 pub fn autostart_desktop_entry(exe: &str) -> String {
+    #[cfg(target_os = "linux")]
+    let exe = crate::menu::quote_exec(exe);
+    #[cfg(not(target_os = "linux"))]
+    let exe = format!("\"{exe}\"");
     format!(
-        "[Desktop Entry]\nType=Application\nName=Dropall\nExec=\"{exe}\"\nX-GNOME-Autostart-enabled=true\nTerminal=false\n"
+        "[Desktop Entry]\nType=Application\nName=Dropall\nExec={exe}\nX-GNOME-Autostart-enabled=true\nTerminal=false\n"
     )
 }
 
@@ -154,10 +158,25 @@ pub fn autostart_plist(exe: &str) -> String {
     )
 }
 
+/// File da avviare con il sistema. Un'AppImage in esecuzione vive in una cartella temporanea
+/// che sparisce alla chiusura: va registrato il file `.AppImage`, non il programma al suo interno.
+fn autostart_exe(
+    appimage: Option<std::path::PathBuf>,
+    current: std::path::PathBuf,
+) -> std::path::PathBuf {
+    appimage
+        .filter(|_| cfg!(target_os = "linux"))
+        .filter(|p| p.is_absolute())
+        .unwrap_or(current)
+}
+
 /// Attiva o disattiva l'avvio di Dropall con il sistema.
 pub fn set_autostart(on: bool) -> anyhow::Result<()> {
     use anyhow::Context;
-    let exe = std::env::current_exe().context("percorso del programma")?;
+    let exe = autostart_exe(
+        std::env::var_os("APPIMAGE").map(Into::into),
+        std::env::current_exe().context("percorso del programma")?,
+    );
     let exe = exe.to_string_lossy().to_string();
     match std::env::consts::OS {
         "windows" => {
@@ -717,6 +736,15 @@ mod tests {
         assert!(autostart_desktop_entry("/opt/dropall").contains("Exec=\"/opt/dropall\""));
         assert!(autostart_plist("/Applications/Dropall")
             .contains("<string>/Applications/Dropall</string>"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn autostart_uses_the_appimage_file() {
+        let inside = || std::path::PathBuf::from("/tmp/.mount_dropalX/usr/bin/dropall");
+        let file = std::path::PathBuf::from("/home/a/dropall.AppImage");
+        assert_eq!(autostart_exe(Some(file.clone()), inside()), file);
+        assert_eq!(autostart_exe(None, inside()), inside());
     }
 
     #[test]

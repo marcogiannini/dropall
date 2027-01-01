@@ -26,6 +26,11 @@ pub fn integrate() {
     if !appimage.is_absolute() || !appimage.is_file() {
         return;
     }
+    // riscrive la voce di avvio automatico: le versioni fino alla 0.29.0 ci mettevano un percorso
+    // temporaneo, e il file può essere stato spostato
+    if crate::config::Config::load().autostart {
+        let _ = crate::extras::set_autostart(true);
+    }
     let state = crate::tools::data_dir().join("menu-entry");
     if let Ok(true) = integrate_in(dirs.data_dir(), &state, &appimage) {
         // aggiorna l'elenco dei programmi che aprono link magnet e file .torrent
@@ -107,7 +112,7 @@ fn entry(path: &str) -> String {
 
 /// Percorso tra virgolette secondo la Desktop Entry Specification: prima le regole di `Exec`,
 /// poi quelle delle stringhe, che raddoppiano ogni barra rovesciata.
-fn quote_exec(path: &str) -> String {
+pub fn quote_exec(path: &str) -> String {
     let mut quoted = String::from("\"");
     for c in path.chars() {
         match c {
