@@ -8,7 +8,11 @@ Videos, music, files and torrents: paste a link, press a button, and Dropall doe
   <img src="https://raw.githubusercontent.com/marcogiannini/dropall/main/docs/screenshots/en-home.png" alt="Dropall downloading files in a queue" width="560">
 </p>
 
-### What's new
+### What's new in 0.29.1
+- **Linux: Dropall adds itself to the applications menu.** On first launch the AppImage creates its own entry and icon. If you move the file the entry is updated; if you remove it, it does not come back.
+- **Linux: "Start Dropall with the computer" now works with the AppImage.** If you had already turned it on, it fixes itself.
+
+### What's new in 0.29.0
 - **Redesigned interface.** Buttons to add, resume, pause, remove and open the folder at the top; statuses and file types on the left; a table with size, progress, speed and time left in the middle; the details of the chosen download at the bottom. Paste a link anywhere with Ctrl+V, choose several downloads at once, sort by any column, double-click to open.
 - **Unfinished files are easy to spot.** They end in `.dropall` (for example `movie.mkv.dropall`) and get their real name only when they are whole, torrents included. Unfinished videos stay in an `Incomplete.dropall` folder.
 - **Pause and resume videos and music,** even after closing Dropall, and retry failed ones with a click.

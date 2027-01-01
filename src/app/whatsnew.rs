@@ -14,6 +14,17 @@ pub(super) struct Entry {
 /// Dalla più recente alla più vecchia. Ad ogni versione si aggiunge qui la sua voce.
 pub(super) const ENTRIES: &[Entry] = &[
     Entry {
+        version: "0.29.1",
+        it: &[
+            "Linux: al primo avvio l'AppImage aggiunge da sola la voce nel menu delle applicazioni, con la sua icona. Se sposti il file la voce si aggiorna; se la togli non ritorna.",
+            "Linux: «Avvia Dropall con il computer» ora funziona anche con l'AppImage. Se l'avevi già attivato si corregge da solo.",
+        ],
+        en: &[
+            "Linux: on first launch the AppImage adds its own entry and icon to the applications menu. If you move the file the entry is updated; if you remove it, it does not come back.",
+            "Linux: “Start Dropall with the computer” now works with the AppImage too. If you had already turned it on, it fixes itself.",
+        ],
+    },
+    Entry {
         version: "0.29.0",
         it: &[
             "Interfaccia rifatta: in alto i pulsanti Aggiungi, Riprendi, Pausa, Elimina e Apri cartella; a sinistra gli stati e i tipi di file; al centro una tabella con dimensione, avanzamento, velocità e tempo che manca; in basso i dettagli del download scelto.",
