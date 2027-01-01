@@ -14,6 +14,17 @@ pub(super) struct Entry {
 /// Dalla più recente alla più vecchia. Ad ogni versione si aggiunge qui la sua voce.
 pub(super) const ENTRIES: &[Entry] = &[
     Entry {
+        version: "0.29.2",
+        it: &[
+            "Nuova icona: una goccia con la freccia di download, più leggibile anche quando è piccola.",
+            "Windows e Linux: icone dedicate per i file .torrent e per i download incompleti (.dropall). Su Windows compaiono dopo aver eseguito di nuovo l'installer; su Linux, per i .torrent, resta l'icona del tuo tema se ne ha una.",
+        ],
+        en: &[
+            "New icon: a drop with the download arrow, easier to recognise even when it is small.",
+            "Windows and Linux: dedicated icons for .torrent files and for unfinished downloads (.dropall). On Windows they appear after running the installer again; on Linux, .torrent files keep your theme's icon if it has one.",
+        ],
+    },
+    Entry {
         version: "0.29.1",
         it: &[
             "Linux: al primo avvio l'AppImage aggiunge da sola la voce nel menu delle applicazioni, con la sua icona. Se sposti il file la voce si aggiorna; se la togli non ritorna.",

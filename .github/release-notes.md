@@ -8,6 +8,10 @@ Videos, music, files and torrents: paste a link, press a button, and Dropall doe
   <img src="https://raw.githubusercontent.com/marcogiannini/dropall/main/docs/screenshots/en-home.png" alt="Dropall downloading files in a queue" width="560">
 </p>
 
+### What's new in 0.29.2
+- **New icon.** A drop with the download arrow, easier to recognise even when it is small.
+- **Icons for Dropall's files, on Windows and Linux.** `.torrent` files and unfinished downloads (`.dropall`) now have their own. On Windows, if you update from inside the app, run the new installer once to get them; on Linux, `.torrent` files keep your theme's icon if it has one.
+
 ### What's new in 0.29.1
 - **Linux: Dropall adds itself to the applications menu.** On first launch the AppImage creates its own entry and icon. If you move the file the entry is updated; if you remove it, it does not come back.
 - **Linux: "Start Dropall with the computer" now works with the AppImage.** If you had already turned it on, it fixes itself.
